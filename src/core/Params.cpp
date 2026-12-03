@@ -145,6 +145,8 @@ namespace
             param ("sherm", "rate", "RATE", "LFO speed when sync is off.", Unit::hertz, 0.05f, 30.0f, 1.0f, true),
             choice ("sherm", "sync", "SYNC", "LFO locked to the tempo.", { "off", "1/1", "1/2", "1/4", "1/8", "1/16" }, 0),
             choice ("sherm", "shape", "SHAPE", "LFO waveform.", { "sine", "tri", "saw", "square", "random" }, 0),
+            // Ajouter les prochains modules à la fin de la liste (les projets enregistrés restent valides).
+            choice ("sherm", "in", "INPUT", "What goes through sherm.", { "all", "kick", "tone" }, 0),
         };
         modules.push_back (sherm);
 

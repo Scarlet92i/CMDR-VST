@@ -113,6 +113,7 @@ void CmdrProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     kick.prepare (sampleRate);
     scratch.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     kickBuffer.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
+    kickRight.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     limiterEnvelope = 0.0f;
     // Relâche du limiteur : environ 80 ms.
     limiterRelease = (float) std::exp (-1.0 / (0.080 * sampleRate));
@@ -204,17 +205,24 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         kickBuffer.resize ((size_t) n);
     std::fill (kickBuffer.begin(), kickBuffer.begin() + n, 0.0f);
     kick.render (kickBuffer.data(), n, ks, hits, numHits);
-    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-        buffer.addFrom (ch, 0, kickBuffer.data(), n);
 
-    // /sherm : enveloppe relancée par chaque note jouée et chaque coup de kick.
+    // /sherm in : all = tout passe dans /sherm, kick = seulement le kick,
+    // tone = seulement le son joué au MIDI. Le reste est ajouté sans traitement.
+    const int shermInput = juce::jlimit (0, 2, (int) std::lround (value ("sherm.in")));
+    auto addKick = [&] { for (int ch = 0; ch < buffer.getNumChannels(); ++ch) buffer.addFrom (ch, 0, kickBuffer.data(), n); };
+    if (shermInput == 0)
+        addKick();
+
+    // Enveloppe de /sherm relancée par les notes et/ou les coups de kick qui y passent.
     int triggers[96];
     int numTriggers = 0;
-    for (const auto metadata : midi)
-        if (metadata.getMessage().isNoteOn() && numTriggers < 96)
-            triggers[numTriggers++] = metadata.samplePosition;
-    for (int h = 0; h < numHits && numTriggers < 96; ++h)
-        triggers[numTriggers++] = hits[h].offset;
+    if (shermInput != 1)
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn() && numTriggers < 96)
+                triggers[numTriggers++] = metadata.samplePosition;
+    if (shermInput != 2)
+        for (int h = 0; h < numHits && numTriggers < 96; ++h)
+            triggers[numTriggers++] = hits[h].offset;
     std::sort (triggers, triggers + numTriggers);
 
     const auto mode = [] (float v) { return (dsp::Sherm::Mode) juce::jlimit (0, 3, (int) std::lround (v)); };
@@ -242,20 +250,32 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     sh.lfoSync = (int) std::lround (value ("sherm.sync"));
     sh.lfoShape = (dsp::Sherm::Shape) juce::jlimit (0, 4, (int) std::lround (value ("sherm.shape")));
 
-    float* left = buffer.getWritePointer (0);
-    float* right = nullptr;
-    if (buffer.getNumChannels() > 1)
+    if ((int) scratch.size() < n)
+        scratch.resize ((size_t) n);
+
+    if (shermInput == 1)
     {
-        right = buffer.getWritePointer (1);
+        // Le kick seul passe dans /sherm, puis rejoint le reste.
+        if ((int) kickRight.size() < n)
+            kickRight.resize ((size_t) n);
+        std::copy (kickBuffer.begin(), kickBuffer.begin() + n, kickRight.begin());
+        sherm.process (kickBuffer.data(), kickRight.data(), n, sh, transport, triggers, numTriggers);
+        buffer.addFrom (0, 0, kickBuffer.data(), n);
+        if (buffer.getNumChannels() > 1)
+            buffer.addFrom (1, 0, kickRight.data(), n);
     }
     else
     {
-        if ((int) scratch.size() < n)
-            scratch.resize ((size_t) n);
-        std::copy (left, left + n, scratch.begin());
-        right = scratch.data();
+        float* left = buffer.getWritePointer (0);
+        float* right = scratch.data();
+        if (buffer.getNumChannels() > 1)
+            right = buffer.getWritePointer (1);
+        else
+            std::copy (left, left + n, scratch.begin());
+        sherm.process (left, right, n, sh, transport, triggers, numTriggers);
+        if (shermInput == 2)
+            addKick();
     }
-    sherm.process (left, right, n, sh, transport, triggers, numTriggers);
 
     buffer.applyGain (juce::Decibels::decibelsToGain (value ("out.gain"), -60.0f));
 

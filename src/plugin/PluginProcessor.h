@@ -82,7 +82,7 @@ private:
     std::unordered_map<std::string, std::atomic<float>*> rawValues;
     ToneSynth tone;
     dsp::Kick kick;
-    std::vector<float> kickBuffer;
+    std::vector<float> kickBuffer, kickRight;
     std::atomic<int> kickStep { -1 };
     dsp::Sherm sherm;
     std::vector<float> scratch;

@@ -24,6 +24,7 @@ Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the set
 | `/kick dist fold; /out gain -3` | Several commands at once |
 | `/kick seq X...x...x..xx...` | Kick pattern (`x` hit, `X` accent, `.` rest), plays when Ableton plays |
 | `/kick drive 90; /kick dist fold` | Dirtier kick |
+| `/sherm in kick` | Only the kick goes through `/sherm` (`all` = everything) |
 | `/sherm reso 1 95; /sherm env 70` | Make filter 1 scream on every note |
 | `/sherm lfo 60; /sherm sync 1/16` | Filter wobble locked to the tempo |
 | `/undo`, `/redo` | Undo, redo |

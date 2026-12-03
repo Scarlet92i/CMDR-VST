@@ -395,6 +395,8 @@ void testShermCommands()
     CHECK_NEAR (store.values["sherm.sync"], 4.0f);
     e.execute ("/sherm rate 0.25hz");
     CHECK_NEAR (store.values["sherm.rate"], 0.25f);
+    e.execute ("/sherm in kick");
+    CHECK_NEAR (store.values["sherm.in"], 1.0f);
 
     // Le panneau tient sur un écran, avec un potard cliquable par réglage.
     e.execute ("/sherm");

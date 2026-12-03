@@ -11,6 +11,7 @@ Fat, distorted tekno kick with its own step sequencer. It plays before `/sherm`,
   `/kick step N [x|X|.]`, or click the steps in the panel; the playing step shows as `< >`.
 - `play`: internal sequencer (`int`), MIDI notes from Ableton (`ext`) or both (`mix`).
 - Kick hits also retrigger the `/sherm` envelope. The pattern is saved in the Ableton project.
+- `/sherm in all|kick|tone`: choose what goes through `/sherm`; the rest is mixed in untouched.
 - `/tone` (the test synth) is now a secret module: hidden from the home screen, help and completion,
   still playable by typing it. `ls -a` reveals it.
 
