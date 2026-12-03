@@ -3,7 +3,9 @@
 #include "../src/core/Engine.h"
 #include "../src/core/Params.h"
 #include "../src/core/Text.h"
+#include "../src/dsp/Sherm.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -228,6 +230,191 @@ void testScreen()
     CHECK (cmdr::renderKnob (0.5f) == "( | )");
     CHECK (cmdr::renderKnob (1.0f) == "( o\\)");
 }
+
+// ---------------------------------------------------------------------------
+// /sherm : le son doit rester stable quels que soient les réglages.
+// ---------------------------------------------------------------------------
+struct ShermRun
+{
+    float peak = 0.0f;
+    float rms = 0.0f;
+    bool finite = true;
+};
+
+// Fait passer une scie (ou du silence) dans /sherm et mesure la sortie
+// sur la dernière seconde.
+ShermRun runSherm (const cmdr::dsp::Sherm::Settings& s, float inputHz, float seconds = 2.0f, float amplitude = 0.25f)
+{
+    constexpr double sr = 48000.0;
+    constexpr int block = 256;
+    cmdr::dsp::Sherm sherm;
+    sherm.prepare (sr);
+
+    std::vector<float> l (block), r (block);
+    double phase = 0.0;
+    ShermRun out;
+    double sum = 0.0;
+    long counted = 0;
+    const int blocks = (int) (seconds * sr / block);
+    const int measureFrom = blocks - (int) (sr / block);
+    cmdr::dsp::Sherm::Transport transport { 174.0, 0.0, true };
+
+    for (int b = 0; b < blocks; ++b)
+    {
+        for (int i = 0; i < block; ++i)
+        {
+            l[(size_t) i] = r[(size_t) i] = inputHz > 0.0f ? amplitude * (float) (2.0 * phase - 1.0) : 0.0f;
+            phase += inputHz / sr;
+            phase -= std::floor (phase);
+        }
+        const int trigger = 0;
+        sherm.process (l.data(), r.data(), block, s, transport, &trigger, b % 32 == 0 ? 1 : 0);
+        transport.ppq += block * 174.0 / 60.0 / sr;
+
+        for (int i = 0; i < block; ++i)
+        {
+            for (float v : { l[(size_t) i], r[(size_t) i] })
+            {
+                if (! std::isfinite (v))
+                    out.finite = false;
+                if (b >= measureFrom)
+                {
+                    out.peak = std::max (out.peak, std::abs (v));
+                    sum += (double) v * v;
+                    ++counted;
+                }
+            }
+        }
+    }
+    out.rms = counted > 0 ? (float) std::sqrt (sum / (double) counted) : 0.0f;
+    return out;
+}
+
+void testSherm()
+{
+    using S = cmdr::dsp::Sherm;
+
+    // Réglages de départ : du son, stable.
+    {
+        const auto r = runSherm (S::Settings(), 110.0f);
+        CHECK (r.finite);
+        CHECK (r.rms > 0.01f);
+        CHECK (r.peak < 4.0f);
+    }
+
+    // Passe-bas grave contre passe-haut aigu sur une scie à 3 kHz.
+    {
+        S::Settings lp;
+        lp.drive = 0.0f; lp.envAmount = 0.0f; lp.reso1 = 0.0f; lp.freq1 = 150.0f;
+        S::Settings hp = lp;
+        hp.mode1 = S::Mode::highpass;
+        const auto low = runSherm (lp, 3000.0f);
+        const auto high = runSherm (hp, 3000.0f);
+        CHECK (low.rms < high.rms * 0.1f);
+    }
+
+    // Résonance à 100 % : le filtre chante tout seul, sans entrée, sans exploser.
+    {
+        S::Settings s;
+        s.reso1 = 1.0f; s.envAmount = 0.0f; s.freq1 = 440.0f;
+        const auto r = runSherm (s, 0.0f, 3.0f);
+        CHECK (r.finite);
+        CHECK (r.rms > 0.05f);
+        CHECK (r.peak < 8.0f);
+    }
+
+    // Tout à fond : doit rester fini et borné.
+    {
+        S::Settings s;
+        s.drive = 1.0f; s.fold = 1.0f; s.ring = 1.0f; s.crush = 1.0f; s.feedback = 1.0f;
+        s.reso1 = 1.0f; s.reso2 = 1.0f; s.mode2 = S::Mode::bandpass; s.parallel = true;
+        s.envAmount = 1.0f; s.lfoDepth = 1.0f; s.lfoRateHz = 30.0f; s.lfoShape = S::Shape::random;
+        s.outDb = 12.0f;
+        const auto r = runSherm (s, 55.0f, 3.0f, 1.0f);
+        CHECK (r.finite);
+        CHECK (r.peak < 40.0f);
+    }
+
+    // LFO calé sur le tempo, enveloppe qui suit l'entrée, valeurs extrêmes.
+    for (int sync = 0; sync <= 5; ++sync)
+    {
+        S::Settings s;
+        s.lfoDepth = 1.0f; s.lfoSync = sync; s.lfoShape = (S::Shape) (sync % 5);
+        s.trigger = S::Trigger::input; s.envAmount = -1.0f; s.attackMs = 0.5f; s.decayMs = 5000.0f;
+        s.freq1 = 20000.0f; s.freq2 = 20.0f; s.mode2 = S::Mode::highpass; s.reso2 = 1.0f;
+        const auto r = runSherm (s, 220.0f, 1.5f);
+        CHECK (r.finite);
+        CHECK (r.peak < 20.0f);
+    }
+
+    // Mix à 0 : le son passe sans changement.
+    {
+        S::Settings s;
+        s.mix = 0.0f;
+        const auto r = runSherm (s, 110.0f);
+        CHECK (std::abs (r.peak - 0.25f) < 0.01f);
+    }
+
+    // Budget CPU : 10 s de son stéréo avec tout activé doivent se calculer
+    // bien plus vite que le temps réel (marge large pour les machines lentes).
+    {
+        S::Settings s;
+        s.fold = 0.5f; s.ring = 0.3f; s.crush = 0.2f; s.feedback = 0.3f;
+        s.mode2 = S::Mode::bandpass; s.lfoDepth = 0.5f;
+        const auto t0 = std::chrono::steady_clock::now();
+        runSherm (s, 110.0f, 10.0f);
+        const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        std::printf ("  /sherm : 10 s de son calculées en %.0f ms (%.2f %% d'un cœur)\n", seconds * 1000.0, seconds * 10.0);
+        CHECK (seconds < 1.0);
+    }
+}
+
+void testShermCommands()
+{
+    MapStore store;
+    cmdr::Engine e (store);
+    e.execute ("/sherm reso 1 90");
+    CHECK_NEAR (store.values["sherm.reso1"], 90.0f);
+    e.execute ("/sherm f1 2khz");
+    CHECK_NEAR (store.values["sherm.f1"], 2000.0f);
+    e.execute ("/sherm mode2 bp; /sherm route parallel");
+    CHECK_NEAR (store.values["sherm.mode2"], 2.0f);
+    CHECK_NEAR (store.values["sherm.route"], 1.0f);
+    e.execute ("/sherm env -50");
+    CHECK_NEAR (store.values["sherm.env"], -50.0f);
+    e.execute ("/sherm sync 1/8");
+    CHECK_NEAR (store.values["sherm.sync"], 4.0f);
+    e.execute ("/sherm rate 0.25hz");
+    CHECK_NEAR (store.values["sherm.rate"], 0.25f);
+
+    // Le panneau tient sur un écran, avec un potard cliquable par réglage.
+    e.execute ("/sherm");
+    const auto screen = e.render ({}, {}, {}, 0.0);
+    CHECK (screen.hotspots.size() == cmdr::findModule ("sherm")->params.size());
+    bool overflow = false;
+    for (const auto& line : screen.lines)
+        if (line.find ("more line") != std::string::npos)
+            overflow = true;
+    CHECK (! overflow);
+    for (const auto& line : screen.lines)
+        CHECK (cmdr::text::displayLength (line) == cmdr::Screen::innerWidth + 2);
+
+    // L'aide de /sherm est plus longue que l'écran : elle défile.
+    e.execute ("/help sherm");
+    auto help = e.render ({}, {}, {}, 0.0);
+    bool hasMore = false;
+    for (const auto& line : help.lines)
+        if (line.find ("PgDn") != std::string::npos)
+            hasMore = true;
+    CHECK (hasMore);
+    e.scroll (100);
+    help = e.render ({}, {}, {}, 0.0);
+    bool showsExample = false;
+    for (const auto& line : help.lines)
+        if (line.find ("Example") != std::string::npos)
+            showsExample = true;
+    CHECK (showsExample);
+}
 } // namespace
 
 int main()
@@ -239,6 +426,8 @@ int main()
         { "souris", testMouseEdits },
         { "complétion", testCompletion },
         { "écran", testScreen },
+        { "sherm (son)", testSherm },
+        { "sherm (commandes)", testShermCommands },
     };
 
     for (const auto& [name, fn] : suites)

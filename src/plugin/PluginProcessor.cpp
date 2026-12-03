@@ -107,6 +107,8 @@ bool CmdrProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 void CmdrProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     tone.prepare (sampleRate);
+    sherm.prepare (sampleRate);
+    scratch.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     limiterEnvelope = 0.0f;
     // Relâche du limiteur : environ 80 ms.
     limiterRelease = (float) std::exp (-1.0 / (0.080 * sampleRate));
@@ -118,12 +120,21 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     juce::ScopedNoDenormals noDenormals;
     juce::AudioProcessLoadMeasurer::ScopedTimer timer (loadMeasurer, buffer.getNumSamples());
 
+    dsp::Sherm::Transport transport;
     if (auto* head = getPlayHead())
     {
         if (const auto position = head->getPosition())
         {
             if (const auto bpm = position->getBpm())
+            {
                 hostBpm.store (*bpm);
+                transport.bpm = *bpm;
+            }
+            if (const auto ppq = position->getPpqPosition())
+            {
+                transport.ppq = *ppq;
+                transport.hasPosition = position->getIsPlaying();
+            }
             hostPlaying.store (position->getIsPlaying());
         }
     }
@@ -137,6 +148,54 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     toneSettings.releaseMs = value ("tone.release");
     toneSettings.tuneSemitones = value ("tone.tune");
     tone.render (buffer, midi, toneSettings);
+
+    // /sherm : relancé par chaque note jouée.
+    int triggers[64];
+    int numTriggers = 0;
+    for (const auto metadata : midi)
+        if (metadata.getMessage().isNoteOn() && numTriggers < 64)
+            triggers[numTriggers++] = metadata.samplePosition;
+
+    const auto mode = [] (float v) { return (dsp::Sherm::Mode) juce::jlimit (0, 3, (int) std::lround (v)); };
+    dsp::Sherm::Settings sh;
+    sh.drive = value ("sherm.drive") * 0.01f;
+    sh.fold = value ("sherm.fold") * 0.01f;
+    sh.ring = value ("sherm.ring") * 0.01f;
+    sh.crush = value ("sherm.crush") * 0.01f;
+    sh.feedback = value ("sherm.feedback") * 0.01f;
+    sh.parallel = value ("sherm.route") > 0.5f;
+    sh.freq1 = value ("sherm.f1");
+    sh.reso1 = value ("sherm.reso1") * 0.01f;
+    sh.mode1 = mode (value ("sherm.mode1"));
+    sh.freq2 = value ("sherm.f2");
+    sh.reso2 = value ("sherm.reso2") * 0.01f;
+    sh.mode2 = mode (value ("sherm.mode2"));
+    sh.envAmount = value ("sherm.env") * 0.01f;
+    sh.trigger = value ("sherm.trig") > 0.5f ? dsp::Sherm::Trigger::input : dsp::Sherm::Trigger::notes;
+    sh.attackMs = value ("sherm.attack");
+    sh.decayMs = value ("sherm.decay");
+    sh.mix = value ("sherm.mix") * 0.01f;
+    sh.outDb = value ("sherm.out");
+    sh.lfoDepth = value ("sherm.lfo") * 0.01f;
+    sh.lfoRateHz = value ("sherm.rate");
+    sh.lfoSync = (int) std::lround (value ("sherm.sync"));
+    sh.lfoShape = (dsp::Sherm::Shape) juce::jlimit (0, 4, (int) std::lround (value ("sherm.shape")));
+
+    const int n = buffer.getNumSamples();
+    float* left = buffer.getWritePointer (0);
+    float* right = nullptr;
+    if (buffer.getNumChannels() > 1)
+    {
+        right = buffer.getWritePointer (1);
+    }
+    else
+    {
+        if ((int) scratch.size() < n)
+            scratch.resize ((size_t) n);
+        std::copy (left, left + n, scratch.begin());
+        right = scratch.data();
+    }
+    sherm.process (left, right, n, sh, transport, triggers, numTriggers);
 
     buffer.applyGain (juce::Decibels::decibelsToGain (value ("out.gain"), -60.0f));
 

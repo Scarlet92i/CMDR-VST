@@ -88,6 +88,9 @@ public:
     std::function<std::optional<std::string> (const std::string& name)> artLookup;
     std::function<std::vector<std::string>()> artNames;
 
+    // Fait défiler un texte trop long pour l'écran (aide d'un gros module…).
+    void scroll (int lines);
+
     const std::vector<std::string>& messages() const { return messageLines; }
     std::string currentView() const;
 
@@ -117,6 +120,7 @@ private:
     View view = View::home;
     std::string viewModule;
     std::vector<std::string> textLines;
+    int textScroll = 0;
     std::string artName;
     std::vector<std::string> messageLines;
 

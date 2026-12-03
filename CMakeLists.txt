@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CMDR VERSION 0.1.0 LANGUAGES C CXX)
+project(CMDR VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,7 +17,8 @@ option(CMDR_BUILD_TESTS "Build the automated tests" ON)
 add_library(cmdr_core STATIC
     src/core/Text.cpp
     src/core/Params.cpp
-    src/core/Engine.cpp)
+    src/core/Engine.cpp
+    src/dsp/Sherm.cpp)
 target_include_directories(cmdr_core PUBLIC src)
 target_compile_definitions(cmdr_core PUBLIC CMDR_VERSION="${PROJECT_VERSION}")
 if(MSVC)

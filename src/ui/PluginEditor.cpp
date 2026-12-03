@@ -55,6 +55,11 @@ bool CmdrEditor::Prompt::keyPressed (const juce::KeyPress& key)
         owner.recall (1);
         return true;
     }
+    if (key == juce::KeyPress::pageDownKey || key == juce::KeyPress::pageUpKey)
+    {
+        owner.engine.scroll (key == juce::KeyPress::pageDownKey ? 10 : -10);
+        return true;
+    }
     if (key == juce::KeyPress::escapeKey)
     {
         setText ({}, false);
@@ -393,7 +398,10 @@ void CmdrEditor::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhe
 {
     const auto* h = hotspotAt (e.position);
     if (h == nullptr)
+    {
+        engine.scroll (wheel.deltaY > 0 ? -3 : 3);
         return;
+    }
 
     if (const auto* spec = findParam (h->paramId); spec != nullptr && ! spec->isChoice())
     {

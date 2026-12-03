@@ -91,6 +91,41 @@ namespace
         };
         modules.push_back (tone);
 
+        // /sherm : filtres + saturation façon filterbank analogique.
+        // L'ordre des réglages suit le panneau : caractère, filtres, enveloppe, LFO.
+        ModuleSpec sherm;
+        sherm.name = "sherm";
+        sherm.title = "FILTERBANK";
+        sherm.help = "Screaming filters, drive, fold, ring, crush.";
+        sherm.params = {
+            param ("sherm", "drive", "DRIVE", "Input saturation.", Unit::percent, 0.0f, 100.0f, 25.0f),
+            param ("sherm", "fold", "FOLD", "Wavefolder.", Unit::percent, 0.0f, 100.0f, 0.0f),
+            param ("sherm", "ring", "RING", "Ring mod at filter 1 pitch.", Unit::percent, 0.0f, 100.0f, 0.0f),
+            param ("sherm", "crush", "CRUSH", "Bits and sample rate reduction.", Unit::percent, 0.0f, 100.0f, 0.0f),
+            param ("sherm", "feedback", "FEEDBACK", "Output fed back to the input.", Unit::percent, 0.0f, 100.0f, 0.0f),
+            choice ("sherm", "route", "ROUTE", "Filters in series or parallel.", { "series", "parallel" }, 0),
+
+            param ("sherm", "f1", "FREQ 1", "Filter 1 cutoff.", Unit::hertz, 20.0f, 20000.0f, 800.0f, true),
+            param ("sherm", "reso1", "RESO 1", "Resonance 1, 100 = self-oscillation.", Unit::percent, 0.0f, 100.0f, 40.0f),
+            choice ("sherm", "mode1", "MODE 1", "Filter 1 type.", { "off", "lp", "bp", "hp" }, 1),
+            param ("sherm", "f2", "FREQ 2", "Filter 2 cutoff.", Unit::hertz, 20.0f, 20000.0f, 2000.0f, true),
+            param ("sherm", "reso2", "RESO 2", "Resonance 2, 100 = self-oscillation.", Unit::percent, 0.0f, 100.0f, 20.0f),
+            choice ("sherm", "mode2", "MODE 2", "Filter 2 type.", { "off", "lp", "bp", "hp" }, 0),
+
+            param ("sherm", "env", "ENV", "Envelope to cutoffs, +/- 6 octaves.", Unit::percent, -100.0f, 100.0f, 40.0f),
+            choice ("sherm", "trig", "TRIGGER", "Envelope from notes or input level.", { "notes", "input" }, 0),
+            param ("sherm", "attack", "ATTACK", "Envelope attack.", Unit::milliseconds, 0.5f, 2000.0f, 2.0f, true),
+            param ("sherm", "decay", "DECAY", "Envelope decay.", Unit::milliseconds, 5.0f, 5000.0f, 250.0f, true),
+            param ("sherm", "mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 100.0f),
+            param ("sherm", "out", "OUT", "Sherm output level.", Unit::decibels, -24.0f, 12.0f, 0.0f),
+
+            param ("sherm", "lfo", "LFO", "LFO to cutoffs, +/- 4 octaves.", Unit::percent, 0.0f, 100.0f, 0.0f),
+            param ("sherm", "rate", "RATE", "LFO speed when sync is off.", Unit::hertz, 0.05f, 30.0f, 1.0f, true),
+            choice ("sherm", "sync", "SYNC", "LFO locked to the tempo.", { "off", "1/1", "1/2", "1/4", "1/8", "1/16" }, 0),
+            choice ("sherm", "shape", "SHAPE", "LFO waveform.", { "sine", "tri", "saw", "square", "random" }, 0),
+        };
+        modules.push_back (sherm);
+
         // Sortie : niveau général et limiteur de sécurité.
         ModuleSpec out;
         out.name = "out";
@@ -209,7 +244,8 @@ std::string formatValue (const ParamSpec& spec, float value)
         }
         case Unit::percent: return formatNumber (value, 0) + "%";
         case Unit::hertz:
-            return value >= 1000.0f ? formatNumber (value / 1000.0f, 2) + " kHz" : formatNumber (value, 0) + " Hz";
+            if (value >= 1000.0f) return formatNumber (value / 1000.0f, 2) + " kHz";
+            return formatNumber (value, value < 1.0f ? 2 : (value < 10.0f ? 1 : 0)) + " Hz";
         case Unit::milliseconds:
             return value >= 1000.0f ? formatNumber (value / 1000.0f, 2) + " s" : formatNumber (value, value < 10.0f ? 1 : 0) + " ms";
         case Unit::decibels: return formatNumber (value, 1) + " dB";

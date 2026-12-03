@@ -142,8 +142,16 @@ void Engine::say (const std::string& line)
     messageLines.push_back (line);
 }
 
+void Engine::scroll (int lines)
+{
+    if (view != View::text)
+        return;
+    textScroll = std::clamp (textScroll + lines, 0, std::max (0, (int) textLines.size() - 1));
+}
+
 void Engine::showText (std::vector<std::string> lines)
 {
+    textScroll = 0;
     textLines = std::move (lines);
     view = View::text;
 }
@@ -743,21 +751,26 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
             body.push_back (" /" + module->name + " — " + module->title);
             body.emplace_back();
 
-            constexpr int columnWidth = 14;
-            constexpr int perRow = 5;
+            // Les gros modules (/sherm) passent en 6 colonnes serrées pour tenir
+            // sur un seul écran.
+            const bool compact = module->params.size() > 10;
+            const int columnWidth = compact ? 12 : 14;
+            const size_t perRow = compact ? 6 : 5;
             for (size_t start = 0; start < module->params.size(); start += perRow)
             {
-                std::string labels = " ", knobs = " ", values = " ";
+                const std::string lead = compact ? "" : " ";
+                std::string labels = lead, knobs = lead, values = lead;
                 const int knobRow = firstRow + (int) body.size() + 1;
 
                 for (size_t i = start; i < std::min (module->params.size(), start + perRow); ++i)
                 {
                     const auto& p = module->params[i];
                     const float v = store.get (p.id);
-                    const int col = 1 + 1 + (int) (i - start) * columnWidth; // bordure + marge
+                    const int col = 1 + (int) lead.size() + (int) (i - start) * columnWidth; // bordure + marge
 
                     labels += text::centre (p.label, columnWidth);
-                    knobs += text::centre (p.isChoice() ? "[ " + formatValue (p, v) + " ]" : renderKnob (p.toNormalised (v)), columnWidth);
+                    const std::string choiceText = compact ? "[" + formatValue (p, v) + "]" : "[ " + formatValue (p, v) + " ]";
+                    knobs += text::centre (p.isChoice() ? choiceText : renderKnob (p.toNormalised (v)), columnWidth);
                     values += text::centre (p.isChoice() ? std::string() : formatValue (p, v), columnWidth);
 
                     hotspots.push_back ({ knobRow - 1, col, columnWidth, 3, p.id });
@@ -766,17 +779,25 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
                 body.push_back (labels);
                 body.push_back (knobs);
                 body.push_back (values);
-                body.emplace_back();
+                if (! compact)
+                    body.emplace_back();
             }
 
-            body.push_back (" Drag a knob with the mouse, double-click = default value.");
+            if (! compact)
+                body.push_back (" Drag a knob with the mouse, double-click = default value.");
             break;
         }
 
         case View::text:
         {
-            for (const auto& l : textLines)
-                body.push_back (" " + l);
+            // Texte plus long que l'écran : on défile à la molette ou avec PgUp/PgDn.
+            const int maxStart = std::max (0, (int) textLines.size() - rows);
+            const int start = std::min (textScroll, maxStart);
+            const bool more = start < maxStart;
+            for (int i = start; i < (int) textLines.size() && (int) body.size() < (more ? rows - 1 : rows); ++i)
+                body.push_back (" " + textLines[(size_t) i]);
+            if (more)
+                body.push_back (" … " + std::to_string ((int) textLines.size() - start - (rows - 1)) + " more line(s): mouse wheel or PgDn");
             break;
         }
 
