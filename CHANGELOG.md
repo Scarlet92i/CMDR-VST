@@ -1,19 +1,19 @@
-# Historique des versions
+# Changelog
 
-## v0.1.0 — Fondations
+## v0.1.0 — Foundations
 
-Première version : le squelette du plugin, sans les vrais modules sonores.
+First version: the plugin's skeleton, without the real sound modules yet.
 
-- Plugin VST3 instrument (Windows) et version autonome `CMDR.exe`.
-- Invite de commande : `/module réglage valeur`, unités (`hz`, `ms`, `db`…), valeurs relatives (`+3`),
-  plusieurs commandes avec `;`, autocomplétion (Tab), historique (flèche haut), suggestions en cas de faute.
-- Écran ASCII : accueil avec logo, panneaux de modules avec potards, aide, vumètre de sortie 0 à -60 dB avec pic maintenu.
-- Potards à la souris : glisser, Maj pour le réglage fin, double-clic pour la valeur de départ, molette.
-- `/undo` et `/redo` sur les commandes et les gestes à la souris.
-- Tous les réglages sont automatisables dans Ableton et sauvegardés dans le projet.
-- Module de test `/tone` (petit synthé polyphonique) et sortie `/out` avec limiteur de sécurité à -0,3 dB.
-- Interface en anglais.
-- Thèmes green et amber (`/theme`), zoom 100 à 200 % (`/zoom`), nom d'instance (`/name`).
-- Dessins ASCII : dossier `ascii/` intégré, dossier perso `Documents\CMDR\ascii`, `/art`, animations.
-- Quelques commandes Linux cachées.
-- Tests automatiques du moteur de commandes et compilation Windows automatique sur GitHub.
+- VST3 instrument plugin (Windows) and standalone `CMDR.exe`.
+- Command prompt: `/module key value`, units (`hz`, `ms`, `db`…), relative values (`+3`),
+  several commands with `;`, Tab completion, history (Up arrow), suggestions on typos.
+- ASCII screen: home with logo, module panels with knobs, help, output meter 0 to -60 dB with peak hold.
+- Mouse knobs: drag, Shift for fine control, double-click for the default value, mouse wheel.
+- `/undo` and `/redo` for commands and mouse gestures.
+- Every setting can be automated in Ableton and is saved in the project.
+- `/tone` test module (small polyphonic synth) and `/out` output with a safety limiter at -0.3 dB.
+- English interface.
+- Green and amber themes (`/theme`), zoom 100 to 200 % (`/zoom`), instance name (`/name`).
+- ASCII drawings: built-in `ascii/` folder, personal folder `Documents\CMDR\ascii`, `/art`, animations.
+- A few hidden Linux commands.
+- Automated tests of the command engine and automatic Windows build on GitHub.

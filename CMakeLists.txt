@@ -6,8 +6,8 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-option(CMDR_BUILD_PLUGIN "Compiler le plugin (VST3 + appli autonome) avec JUCE" ON)
-option(CMDR_BUILD_TESTS "Compiler les tests automatiques" ON)
+option(CMDR_BUILD_PLUGIN "Build the plugin (VST3 + standalone) with JUCE" ON)
+option(CMDR_BUILD_TESTS "Build the automated tests" ON)
 
 # ---------------------------------------------------------------------------
 # Coeur de CMDR : moteur de commandes, réglages, écran ASCII.
@@ -43,7 +43,7 @@ if(CMDR_BUILD_PLUGIN)
     include(FetchContent)
 
     # Dossier JUCE local possible : cmake -DCMDR_JUCE_DIR=chemin/vers/JUCE
-    set(CMDR_JUCE_DIR "" CACHE PATH "Dossier JUCE déjà téléchargé (sinon téléchargement automatique)")
+    set(CMDR_JUCE_DIR "" CACHE PATH "Existing JUCE folder (otherwise downloaded automatically)")
     if(CMDR_JUCE_DIR)
         add_subdirectory(${CMDR_JUCE_DIR} juce)
     else()

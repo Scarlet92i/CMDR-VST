@@ -1,9 +1,8 @@
 name: Compilation
 
-# À chaque push et chaque PR : tests automatiques, puis compilation du
-# plugin Windows. Le fichier .vst3 est téléchargeable dans l'onglet
-# Actions (section « Artifacts »). Sur un tag vX.Y.Z, une Release GitHub
-# est créée avec le .vst3 en pièce jointe.
+# On every push and PR: automated tests, then the Windows plugin build.
+# The .vst3 can be downloaded from the Actions tab ("Artifacts" section).
+# On a vX.Y.Z tag, a GitHub Release is created with the .vst3 attached.
 
 on:
   push:
