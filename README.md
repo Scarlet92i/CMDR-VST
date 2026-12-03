@@ -1,7 +1,7 @@
 # CMDR
 
 A VST3 for **tekno mental / tribe**, driven by typing commands like in a terminal.
-Type `/tone` and the panel opens in ASCII art; type `/tone level -6db` and the setting changes.
+Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the setting changes.
 
 > Current version: **v0.3 — /kick**. The plugin loads in Ableton with its command prompt, settings,
 > level meter and undo, `/kick` (fat distorted kick + step sequencer) and
@@ -19,9 +19,9 @@ Type `/tone` and the panel opens in ASCII art; type `/tone level -6db` and the s
 | --- | --- |
 | `/help` | List all commands |
 | `/kick` | Open the module's panel |
-| `/tone level -6db` | Set a parameter (units: `hz`, `khz`, `ms`, `s`, `db`, `st`, `%`) |
-| `/tone level +3` | Relative change |
-| `/tone wave saw; /out gain -3` | Several commands at once |
+| `/kick level -6db` | Set a parameter (units: `hz`, `khz`, `ms`, `s`, `db`, `st`, `%`) |
+| `/kick decay +50` | Relative change |
+| `/kick dist fold; /out gain -3` | Several commands at once |
 | `/kick seq X...x...x..xx...` | Kick pattern (`x` hit, `X` accent, `.` rest), plays when Ableton plays |
 | `/kick drive 90; /kick dist fold` | Dirtier kick |
 | `/sherm reso 1 95; /sherm env 70` | Make filter 1 scream on every note |
@@ -65,8 +65,8 @@ On Linux, install JUCE's dependencies first:
 Development tool (screenshots and audio previews without a DAW):
 
 ```
-cmdr_devtool screenshot preview.png "/tone" "/tone level -6db"
-cmdr_devtool render preview.wav "/tone wave square"
+cmdr_devtool screenshot preview.png "/kick" "/kick level -6db"
+cmdr_devtool render preview.wav nomidi bpm:180 "/kick drive 90"
 ```
 
 ## Versions
