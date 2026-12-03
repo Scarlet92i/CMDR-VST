@@ -85,6 +85,7 @@ CmdrEditor::CmdrEditor (CmdrProcessor& p)
     addAndMakeVisible (prompt);
 
     setWantsKeyboardFocus (false);
+    setOpaque (true);
     applyTheme();
 
     screen = engine.render (processor.getHostInfo(), meter, {}, 0.0);
@@ -105,6 +106,13 @@ juce::Colour CmdrEditor::themeColour() const
 
 void CmdrEditor::applyTheme()
 {
+    // Ne touche à la ligne de saisie que si le thème change : la recolorer
+    // à chaque image la faisait redessiner en boucle et ralentissait la frappe.
+    if (engine.settings.theme == appliedTheme)
+        return;
+    appliedTheme = engine.settings.theme;
+    repaint();
+
     const auto c = themeColour();
     prompt.setColour (juce::TextEditor::textColourId, c);
     prompt.setColour (juce::TextEditor::highlightColourId, c.withAlpha (0.3f));
@@ -125,6 +133,7 @@ void CmdrEditor::applyZoom()
 
     prompt.setFont (font);
     prompt.applyFontToAllText (font);
+    rowCache.clear();
 
     const int rows = (int) screen.lines.size();
     setSize ((int) std::ceil (margin * 2.0f + charWidth * (float) columns),
@@ -168,13 +177,26 @@ void CmdrEditor::timerCallback()
         applyZoom();
     applyTheme();
 
-    auto next = engine.render (processor.getHostInfo(), meter, dragId.empty() ? hoverId : dragId, now);
-    const bool changed = next.lines != screen.lines || next.promptRow != screen.promptRow;
-    screen = std::move (next);
-    if (changed)
+    const auto& active = dragId.empty() ? hoverId : dragId;
+    auto next = engine.render (processor.getHostInfo(), meter, active, now);
+    const bool layoutChanged = next.promptRow != screen.promptRow || next.lines.size() != screen.lines.size();
+    const bool highlightChanged = active != paintedActive || next.hotspots.size() != screen.hotspots.size();
+    paintedActive = active;
+
+    if (layoutChanged)
     {
+        screen = std::move (next);
         resized();
         repaint();
+    }
+    else
+    {
+        // Redessine seulement les lignes qui ont changé (le vumètre, l'en-tête…),
+        // jamais la ligne de saisie si elle n'a pas bougé.
+        for (size_t row = 0; row < next.lines.size(); ++row)
+            if (highlightChanged || next.lines[row] != screen.lines[row])
+                repaint (rowBounds ((int) row));
+        screen = std::move (next);
     }
 
     if (! focusedOnce && isShowing())
@@ -204,60 +226,85 @@ void CmdrEditor::paint (juce::Graphics& g)
         }
     }
 
+    const auto clip = g.getClipBounds();
     for (size_t row = 0; row < screen.lines.size(); ++row)
     {
+        if (! clip.intersects (rowBounds ((int) row)))
+            continue;
+
         const juce::String line (juce::CharPointer_UTF8 (screen.lines[row].c_str()));
         const float baseline = margin + lineHeight * (float) row + (lineHeight - font.getHeight()) * 0.5f + ascent;
 
-        juce::String run;
-        juce::Colour runColour = theme;
-        int runStart = 0;
-
-        auto flush = [&] (int col)
+        // Mise en forme du texte une seule fois par ligne et par changement
+        // (c'est l'étape coûteuse), puis chaque glyphe est calé sur sa colonne.
+        if (rowCache.size() < screen.lines.size())
+            rowCache.resize (screen.lines.size());
+        auto& cache = rowCache[row];
+        if (cache.text != screen.lines[row])
         {
-            if (run.isNotEmpty())
+            cache.text = screen.lines[row];
+            cache.glyphs.clear();
+            cache.glyphs.addLineOfText (font, line, 0.0f, 0.0f);
+            cache.aligned = cache.glyphs.getNumGlyphs() == line.length();
+            if (cache.aligned)
             {
-                g.setColour (runColour);
-                g.drawSingleLineText (run, (int) std::round (margin + charWidth * (float) runStart), (int) std::round (baseline));
+                for (int i = 0; i < cache.glyphs.getNumGlyphs(); ++i)
+                {
+                    auto& glyph = cache.glyphs.getGlyph (i);
+                    glyph.moveBy (std::round (margin + charWidth * (float) i) - glyph.getLeft(), std::round (baseline) - glyph.getBaselineY());
+                }
             }
-            run.clear();
-            runStart = col;
-        };
+        }
 
         const int clipIndex = line.indexOf ("CLIP");
         const bool isMeterLine = line.containsChar (0x2595); // ▕ : seules les lignes du vumètre sont en couleurs
 
+        auto colourFor = [&] (int col, juce::juce_wchar c) -> juce::Colour
+        {
+            if (isMeterLine && c == 0x2588) return meterGreen;        // █
+            if (isMeterLine && c == 0x2593) return meterOrange;       // ▓
+            if (isMeterLine && c == 0x2592) return meterRed;          // ▒
+            if (isMeterLine && c == 0x2591) return theme.withAlpha (0.25f); // ░
+            if (isBoxChar (c)) return theme.withAlpha (0.55f);
+            if (isMeterLine && clipIndex >= 0 && col >= clipIndex && col < clipIndex + 4) return meterRed;
+            return theme;
+        };
+
+        if (cache.aligned)
+        {
+            juce::Colour current = juce::Colours::transparentBlack;
+            for (int col = 0; col < line.length(); ++col)
+            {
+                const auto c = line[col];
+                if (c == ' ')
+                    continue;
+                const auto colour = colourFor (col, c);
+                if (colour != current)
+                {
+                    g.setColour (colour);
+                    current = colour;
+                }
+                cache.glyphs.getGlyph (col).draw (g);
+            }
+            continue;
+        }
+
+        // Secours (glyphes composés ou police de remplacement) : un caractère à la fois.
         for (int col = 0; col < line.length(); ++col)
         {
             const auto c = line[col];
-            juce::Colour colour = theme;
-
-            if (isMeterLine && c == 0x2588) colour = meterGreen;        // █
-            else if (isMeterLine && c == 0x2593) colour = meterOrange;  // ▓
-            else if (isMeterLine && c == 0x2592) colour = meterRed;     // ▒
-            else if (isMeterLine && c == 0x2591) colour = theme.withAlpha (0.25f); // ░
-            else if (isBoxChar (c)) colour = theme.withAlpha (0.55f);
-            else if (isMeterLine && clipIndex >= 0 && col >= clipIndex && col < clipIndex + 4) colour = meterRed;
-
-            if (colour != runColour || c == ' ')
-            {
-                flush (col);
-                runColour = colour;
-            }
-
             if (c == ' ')
-            {
-                runStart = col + 1;
                 continue;
-            }
-
-            // Chaque caractère à sa colonne exacte : la grille reste droite
-            // même si la police d'un glyphe diffère un peu.
-            run += juce::String::charToString (c);
-            flush (col + 1);
+            g.setColour (colourFor (col, c));
+            g.drawSingleLineText (juce::String::charToString (c), (int) std::round (margin + charWidth * (float) col), (int) std::round (baseline));
         }
-        flush (line.length());
     }
+}
+
+juce::Rectangle<int> CmdrEditor::rowBounds (int row) const
+{
+    return juce::Rectangle<float> (0.0f, margin + lineHeight * (float) row, (float) getWidth(), lineHeight)
+        .getSmallestIntegerContainer();
 }
 
 const Hotspot* CmdrEditor::hotspotAt (juce::Point<float> position) const

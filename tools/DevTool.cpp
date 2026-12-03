@@ -1,6 +1,7 @@
 // Outil de développement (pas livré aux utilisateurs) :
 //   cmdr_devtool screenshot sortie.png "/tone" "/tone level -6"
 //   cmdr_devtool render sortie.wav "/tone wave square"
+//   cmdr_devtool bench - "/tone"   (temps de dessin de l'écran)
 // Il charge le vrai plugin, exécute des commandes, puis fait une capture de
 // l'interface ou un extrait audio, pour vérifier sans ouvrir Ableton.
 #include "../src/plugin/PluginProcessor.h"
@@ -103,6 +104,29 @@ int main (int argc, char** argv)
     if (typed.isNotEmpty())
         editor->typeCommand (typed);
     editor->refreshNow();
+
+    if (mode == "bench")
+    {
+        // Temps pour dessiner tout l'écran, puis seulement les deux lignes du vumètre.
+        juce::Image img (juce::Image::ARGB, editor->getWidth(), editor->getHeight(), true);
+        auto timePaint = [&] (juce::Rectangle<int> area)
+        {
+            constexpr int runs = 50;
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < runs; ++i)
+            {
+                juce::Graphics g (img);
+                g.reduceClipRegion (area);
+                editor->paintEntireComponent (g, false);
+            }
+            return (juce::Time::getMillisecondCounterHiRes() - t0) / runs;
+        };
+        const double full = timePaint (editor->getLocalBounds());
+        const auto meterRows = editor->getLocalBounds().withTrimmedTop (editor->getHeight() * 3 / 4).withHeight (editor->getHeight() / 10);
+        const double meterOnly = timePaint (meterRows);
+        std::printf ("full screen: %.2f ms, meter rows: %.2f ms\n", full, meterOnly);
+        return 0;
+    }
 
     const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
     file.deleteFile();

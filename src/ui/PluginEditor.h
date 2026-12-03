@@ -50,6 +50,7 @@ private:
     void applyZoom();
     void applyTheme();
     const Hotspot* hotspotAt (juce::Point<float> position) const;
+    juce::Rectangle<int> rowBounds (int row) const;
     juce::Colour themeColour() const;
 
     CmdrProcessor& processor;
@@ -78,6 +79,16 @@ private:
     float dragStartNormalised = 0.0f;
     int lastZoom = 0;
     bool focusedOnce = false;
+    std::string appliedTheme;
+    std::string paintedActive;
+
+    struct RowCache
+    {
+        std::string text;
+        juce::GlyphArrangement glyphs;
+        bool aligned = false;
+    };
+    std::vector<RowCache> rowCache;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CmdrEditor)
 };

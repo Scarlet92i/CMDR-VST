@@ -13,6 +13,7 @@ First version: the plugin's skeleton, without the real sound modules yet.
 - Every setting can be automated in Ableton and is saved in the project.
 - `/tone` test module (small polyphonic synth) and `/out` output with a safety limiter at -0.3 dB.
 - English interface.
+- Lightweight screen drawing: only changed lines are redrawn, so typing stays smooth on a slow CPU.
 - Green and amber themes (`/theme`), zoom 100 to 200 % (`/zoom`), instance name (`/name`).
 - ASCII drawings: built-in `ascii/` folder, personal folder `Documents\CMDR\ascii`, `/art`, animations.
 - A few hidden Linux commands.
