@@ -14,6 +14,14 @@ Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the set
    `CMDR-windows-…` package (or, for a published version, the **Releases** page).
 2. Follow `INSTALLATION.txt`: copy `CMDR.vst3` to `C:\Program Files\Common Files\VST3`, then rescan in Ableton.
 
+## Install (macOS)
+
+Download the `CMDR-macos-…` package from the same build (VST3, AU and standalone app, Apple Silicon and Intel)
+and follow `INSTALLATION-mac.txt`. It is a test build without an Apple certificate, so one Terminal line
+is needed to let macOS open it.
+
+Every command is listed in `COMMANDS.txt`.
+
 ## Basic commands
 
 | Command | Effect |

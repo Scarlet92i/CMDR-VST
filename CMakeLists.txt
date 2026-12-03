@@ -59,13 +59,20 @@ if(CMDR_BUILD_PLUGIN)
         FetchContent_MakeAvailable(juce)
     endif()
 
+    # Sur Mac : aussi en Audio Unit (Logic, GarageBand ; Ableton lit les deux).
+    if(APPLE)
+        set(CMDR_FORMATS VST3 AU Standalone)
+    else()
+        set(CMDR_FORMATS VST3 Standalone)
+    endif()
+
     juce_add_plugin(CMDR
         PRODUCT_NAME "CMDR"
         COMPANY_NAME "CMDR"
         BUNDLE_ID "fr.cmdr.cmdr"
         PLUGIN_MANUFACTURER_CODE Cmdr
         PLUGIN_CODE Cmd1
-        FORMATS VST3 Standalone
+        FORMATS ${CMDR_FORMATS}
         IS_SYNTH TRUE
         NEEDS_MIDI_INPUT TRUE
         NEEDS_MIDI_OUTPUT FALSE

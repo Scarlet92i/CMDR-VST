@@ -14,10 +14,10 @@ To try it without Ableton: double-click CMDR.exe (standalone version).
 
 Suggested first test
 --------------------
-- Click in the "cmdr>" line and type:  /tone
-- Play notes with your MIDI keyboard or a clip: the test sound plays
-  and the meter moves.
-- Try:  /tone wave square ; /tone level -6db ; /undo
+- Press Play in Ableton: the kick and the rolling bass start.
+- Click in the "cmdr>" line and type:  /kick   then   /kick drive 90
+- Try:  /bass notes 0 0 7 0 12 0 3 0 ; /sherm f1 400 ; /undo
+- Type /monit to open the monitor window.
 - Close and reopen the project: the settings should be kept.
 
-Write your results in the test tracker.
+All commands are listed in COMMANDS.txt.

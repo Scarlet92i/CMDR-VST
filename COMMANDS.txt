@@ -1,0 +1,135 @@
+CMDR v0.5 - command reference
+=============================
+
+Click in the "cmdr>" line and type. The "/" is added for you.
+Tab completes, Up/Down recall previous commands, Esc goes back home.
+Chain several commands with ";"   e.g.  /kick drive 90; /sherm mix 50
+
+THE GRAMMAR
+-----------
+  /kick                     open the module's panel
+  /kick drive 80            set a value
+  /kick decay +50           relative change (+ or -)
+  /kick level -6db          units: hz, khz, ms, s, db, st, %
+  /kick dist fold           choices are typed by name
+  /help kick                every setting of a module
+  /kick reset               module back to its defaults
+
+With the mouse: drag a knob up/down (Shift = fine), wheel to nudge,
+double-click to reset, click a selector to switch, click a step to
+toggle it (rest > hit > accent). Hover a knob to see its command.
+
+SEQUENCERS (/kick and /bass)
+----------------------------
+Steps are sixteenth notes locked to Ableton. They run while Ableton plays.
+  /kick seq x...X...x..xx...    write a pattern: x hit, X accent, . rest
+  /kick seq 4                   four on the floor
+  /kick seq random              random pattern
+  /kick seq clear               empty the pattern
+  /kick seq reset               original pattern
+  /kick step 5 X                set one step (x, X or .), no value = toggle
+  /kick steps 32                length: 8, 16, 32 or 64 steps
+  /kick play ext                int = internal sequencer, ext = MIDI notes, mix = both
+  /bass notes 0 0 7 0 12 0 3 0  pitch of each bass step, semitones from the key (-24..+24)
+  /bass notes clear             all steps back to the root note
+  /bass follow on               bass plays wherever the kick rests (writing a
+                                pattern or clicking a step turns it off)
+  /seq clear                    empty every sequence
+  /seq reset                    restore every original sequence
+
+MONITOR WINDOW
+--------------
+  /monit                    open the monitor window (spectrum, scope, meters)
+  /monit all                spectrum + scope
+  /monit spectrum           spectrum only
+  /monit scope              scope only
+  /monit out|kick|bass      what to look at (kick and bass: before /sherm)
+  /monit beat|bar|free      scope length, locked to the tempo or free
+  /monit freeze             hold the picture (again to resume)
+  /monit close              close the window
+  Words can be combined:  /monit scope bar bass
+
+GENERAL
+-------
+  /help                     list of commands
+  /home                     home screen (Esc)
+  /undo   /redo             undo or redo the last change
+  /reset                    everything back to defaults (settings and patterns)
+  /reset bass               one module back to defaults
+  /stop   /play             pause CMDR (Ableton keeps playing), then resume
+  /theme green|amber        screen colour
+  /zoom 100..200            interface size
+  /name NAME                name of this instance
+  /art [name]               show an ASCII drawing
+  /clear                    clear the messages
+  There are a few hidden Linux commands too. Try ls.
+
+MODULES AND SETTINGS
+--------------------
+Signal path: /kick and /bass -> /sherm -> /out -> safety limiter.
+
+  /sherm in kick            only the kick goes through /sherm (the rest is mixed in dry)
+  /sherm mix 0              hear the dry sound
+
+/kick  -  Fat distorted kick with a step sequencer.
+  pitch     30 Hz .. 120 Hz            default 48 Hz      Final pitch of the body.
+  sweep     0 st .. +60 st             default +36 st     Pitch drop at the start.
+  bend      2.0 ms .. 200 ms           default 35 ms      Speed of the pitch drop.
+  decay     50 ms .. 2.00 s            default 320 ms     Length of the body.
+  click     0% .. 100%                 default 40%        Attack click level.
+  tone      0% .. 100%                 default 50%        Click colour, dull to bright.
+  drive     0% .. 100%                 default 65%        Distortion amount.
+  dist      soft|hard|fold             default hard       Distortion type.
+  low       200 Hz .. 20.00 kHz        default 9.00 kHz   Final low-pass filter.
+  level     -60.0 dB .. 6.0 dB         default -9.0 dB    Kick volume.
+  steps     8|16|32|64                 default 16         Sequencer length (1/16 steps).
+  play      int|ext|mix                default int        Internal sequencer, MIDI notes, or both.
+
+/bass  -  Rolling bass locked to the kick.
+  key       C|C#|D|D#|E|F|F#|G|G#|A|A#|B default F          Key of the bass line.
+  oct       0|1|2|3|4                  default 2          Octave (2 = around 87 Hz in F).
+  wave      saw|square|sub             default saw        Saw, square or sine sub.
+  cut       40 Hz .. 8.00 kHz          default 300 Hz     Low-pass filter cutoff.
+  reso      0% .. 100%                 default 45%        Filter resonance.
+  env       0% .. 100%                 default 50%        Filter snap on each note.
+  decay     10 ms .. 1.00 s            default 120 ms     Length of the filter snap.
+  drive     0% .. 100%                 default 40%        Saturation.
+  glide     0.0 ms .. 300 ms           default 0.0 ms     Slide between notes.
+  length    10% .. 100%                default 60%        Note length, % of a step.
+  duck      0% .. 100%                 default 50%        Ducks under the kick.
+  level     -60.0 dB .. 6.0 dB         default -8.0 dB    Bass volume.
+  steps     8|16|32|64                 default 16         Sequencer length (1/16 steps).
+  follow    off|on                     default on         Play wherever the kick does not.
+  play      int|ext|mix                default int        Internal sequencer, MIDI notes, or both.
+
+/sherm  -  Screaming filters, drive, fold, ring, crush.
+  drive     0% .. 100%                 default 25%        Input saturation.
+  fold      0% .. 100%                 default 0%         Wavefolder.
+  ring      0% .. 100%                 default 0%         Ring mod at filter 1 pitch.
+  crush     0% .. 100%                 default 0%         Bits and sample rate reduction.
+  feedback  0% .. 100%                 default 0%         Output fed back to the input.
+  route     series|parallel            default series     Filters in series or parallel.
+  f1        20 Hz .. 20.00 kHz         default 800 Hz     Filter 1 cutoff.
+  reso1     0% .. 100%                 default 40%        Resonance 1, 100 = self-oscillation.
+  mode1     off|lp|bp|hp               default lp         Filter 1 type.
+  f2        20 Hz .. 20.00 kHz         default 2.00 kHz   Filter 2 cutoff.
+  reso2     0% .. 100%                 default 20%        Resonance 2, 100 = self-oscillation.
+  mode2     off|lp|bp|hp               default off        Filter 2 type.
+  env       -100% .. 100%              default 40%        Envelope to cutoffs, +/- 6 octaves.
+  trig      notes|input                default notes      Envelope from notes or input level.
+  attack    0.5 ms .. 2.00 s           default 2.0 ms     Envelope attack.
+  decay     5.0 ms .. 5.00 s           default 250 ms     Envelope decay.
+  mix       0% .. 100%                 default 100%       Dry / wet.
+  out       -24.0 dB .. 12.0 dB        default 0.0 dB     Sherm output level.
+  lfo       0% .. 100%                 default 0%         LFO to cutoffs, +/- 4 octaves.
+  rate      0.05 Hz .. 30 Hz           default 1.0 Hz     LFO speed when sync is off.
+  sync      off|1/1|1/2|1/4|1/8|1/16   default off        LFO locked to the tempo.
+  shape     sine|tri|saw|square|random default sine       LFO waveform.
+  in        all|kick|tone|bass         default all        What goes through sherm (tone = MIDI notes).
+
+/out  -  Instance output level, before the safety limiter.
+  gain      -60.0 dB .. 6.0 dB         default 0.0 dB     Output gain.
+  limit     off|on                     default on         Safety limiter at 0 dB: on or off.
+
+  /sherm in kick            only the kick goes through /sherm (the rest is mixed in dry)
+  /sherm mix 0              hear the dry sound

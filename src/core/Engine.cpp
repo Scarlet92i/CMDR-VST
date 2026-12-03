@@ -240,8 +240,8 @@ void Engine::runMonit (const std::vector<std::string>& tokens)
             return;
         }
         if (word == "open" || word == "on" || word == "show")
-            ;
-        else if (word == "all" || word == "both")
+            continue;
+        if (word == "all" || word == "both")
             monit.mode = MonitorView::Mode::all;
         else if (word == "spectrum" || word == "eq" || word == "fft")
             monit.mode = MonitorView::Mode::spectrum;

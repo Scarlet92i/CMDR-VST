@@ -14,6 +14,8 @@ A separate monitor window to see the sound, in the same ASCII style, opened next
 - Source: `/monit out` (what leaves CMDR), `/monit kick` or `/monit bass` (the module alone, before `/sherm`).
 - `/monit freeze` holds the picture, again to resume. Words can be combined: `/monit scope bar bass`.
 - Costs nothing when the window is closed.
+- macOS build: VST3, Audio Unit and standalone app (Apple Silicon and Intel), with `INSTALLATION-mac.txt`.
+- `COMMANDS.txt`: every command and setting on one page, included in both packages.
 
 ## v0.4.0 — /bass
 
