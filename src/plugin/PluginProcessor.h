@@ -4,11 +4,13 @@
 
 #include "../core/Engine.h"
 #include "ToneSynth.h"
+#include "../dsp/Sherm.h"
 #include "../ui/AsciiArt.h"
 
 #include <atomic>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <unordered_map>
+#include <vector>
 
 namespace cmdr
 {
@@ -78,6 +80,8 @@ private:
 
     std::unordered_map<std::string, std::atomic<float>*> rawValues;
     ToneSynth tone;
+    dsp::Sherm sherm;
+    std::vector<float> scratch;
     float limiterEnvelope = 0.0f;
     float limiterRelease = 0.999f;
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.2.0 — /sherm
+
+First real sound module: a filterbank-style block of filters and saturation, placed after the test tone.
+
+- Two resonant filters (`f1`/`f2`, `reso1`/`reso2`, `mode1`/`mode2`: off, lp, bp, hp) in series or parallel (`route`).
+  At 100 % resonance they self-oscillate and sing on their own, kept under control by soft saturation.
+- Character: `drive` (slightly asymmetric saturation), `fold` (wavefolder), `ring` (ring mod at filter 1 pitch),
+  `crush` (bits + sample rate), `feedback` (output fed back to the input).
+- Modulation: envelope (`env` ±6 octaves, `trig` notes or input level, `attack`, `decay`) and LFO
+  (`lfo` depth, `rate`, `sync` 1/1 to 1/16 locked to Ableton's tempo, `shape` sine/tri/saw/square/random).
+- `mix` and `out`.
+- Big modules get a compact 6-column panel; long help pages scroll with the mouse wheel or PgUp/PgDn.
+- Automated tests for stability at extreme settings, self-oscillation and CPU use (about 1.5 % of a core).
+
 ## v0.1.0 — Foundations
 
 First version: the plugin's skeleton, without the real sound modules yet.
