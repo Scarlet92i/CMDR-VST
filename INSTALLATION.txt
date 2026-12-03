@@ -1,0 +1,23 @@
+CMDR - installation sous Windows
+================================
+
+1. Ferme Ableton.
+2. Copie le dossier CMDR.vst3 dans :
+       C:\Program Files\Common Files\VST3
+   (Windows demande une autorisation d'administrateur, c'est normal.)
+3. Ouvre Ableton. Dans Options > Préférences > Plug-ins, active
+   « Utiliser les dossiers système VST3 » puis clique sur « Rescanner ».
+4. CMDR apparaît dans le navigateur, sous Plug-ins > VST3 > CMDR.
+   Glisse-le sur une piste MIDI, ouvre sa fenêtre et tape /help.
+
+Pour essayer sans Ableton : double-clique sur CMDR.exe (version autonome).
+
+Premier test conseillé
+----------------------
+- Clique dans la ligne « cmdr> » puis tape :  /tone
+- Joue des notes avec ton clavier MIDI ou un clip : le son de test sort
+  et le vumètre bouge.
+- Essaie :  /tone wave square ; /tone level -6db ; /undo
+- Ferme et rouvre le projet : les réglages doivent être conservés.
+
+Note tes résultats dans le tableau de suivi des tests.
