@@ -29,7 +29,7 @@ public:
 
     // Pour l'outil de développement : rafraîchit l'écran sans attendre le minuteur.
     void refreshNow() { timerCallback(); }
-    void typeCommand (const juce::String& text) { prompt.setText (text, false); }
+    void typeCommand (const juce::String& text) { prompt.setText (text, false); if (prompt.onTextChange) prompt.onTextChange(); }
 
 private:
     // Ligne de saisie : gère Entrée, Tab, flèches et Échap avant Ableton.

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.3.1 — Pause and automatic slash
+
+- `/stop` pauses CMDR: the sequencer and MIDI notes stop triggering sounds and the output fades to silence
+  in 20 ms, while Ableton keeps playing. `/play` resumes. The header shows `‖ PAUSE`.
+- The prompt adds the `/` by itself as soon as you start typing.
+- Commands also work without the slash (`kick drive 80`, `undo`), and the hidden Linux commands work with it (`/ls`).
+
 ## v0.3.0 — /kick
 
 Fat, distorted tekno kick with its own step sequencer. It plays before `/sherm`, so it can go through the filters.

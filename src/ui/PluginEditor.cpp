@@ -89,6 +89,17 @@ CmdrEditor::CmdrEditor (CmdrProcessor& p)
     prompt.setColour (juce::TextEditor::shadowColourId, juce::Colours::transparentBlack);
     addAndMakeVisible (prompt);
 
+    // Le « / » est mis d'office dès qu'on commence à écrire.
+    prompt.onTextChange = [this]
+    {
+        const auto text = prompt.getText();
+        if (text.isNotEmpty() && ! text.startsWithChar ('/'))
+        {
+            prompt.setText ("/" + text.trimStart(), false);
+            prompt.moveCaretToEnd();
+        }
+    };
+
     setWantsKeyboardFocus (false);
     setOpaque (true);
     applyTheme();

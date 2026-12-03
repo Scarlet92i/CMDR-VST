@@ -146,6 +146,12 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     buffer.clear();
 
+    // /stop : plus aucun nouveau son (séquenceur et notes MIDI ignorés),
+    // les sons en cours finissent naturellement. /play relance.
+    const bool paused = engine.paused.load();
+    if (paused)
+        midi.clear();
+
     ToneSynth::Settings toneSettings;
     toneSettings.wave = (int) std::lround (value ("tone.wave"));
     toneSettings.levelDb = value ("tone.level");
@@ -163,7 +169,7 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     const int steps = std::array<int, 4> { 8, 16, 32, 64 }[(size_t) juce::jlimit (0, 3, (int) std::lround (value ("kick.steps")))];
     int currentStep = -1;
 
-    if (playMode != 1 && transport.hasPosition && transport.bpm > 0.0)
+    if (! paused && playMode != 1 && transport.hasPosition && transport.bpm > 0.0)
     {
         const double samplesPerStep = getSampleRate() * 60.0 / transport.bpm * 0.25;
         const double startStep = transport.ppq * 4.0;
@@ -279,6 +285,19 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     buffer.applyGain (juce::Decibels::decibelsToGain (value ("out.gain"), -60.0f));
 
+    // Pause : fondu de 20 ms vers le silence, et retour en douceur avec /play.
+    const float pauseTarget = paused ? 0.0f : 1.0f;
+    if (pauseGain != pauseTarget || pauseTarget == 0.0f)
+    {
+        const float step = 1.0f / (0.020f * (float) getSampleRate());
+        for (int i = 0; i < n; ++i)
+        {
+            pauseGain = pauseTarget > pauseGain ? std::min (pauseTarget, pauseGain + step) : std::max (pauseTarget, pauseGain - step);
+            for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+                buffer.setSample (ch, i, buffer.getSample (ch, i) * pauseGain);
+        }
+    }
+
     // Limiteur de sécurité : attaque instantanée, sans latence. Rien ne sort
     // au-dessus de -0,3 dB, pour protéger les oreilles et le système son.
     if (value ("out.limit") > 0.5f)
@@ -316,6 +335,7 @@ HostInfo CmdrProcessor::getHostInfo() const
     info.playing = hostPlaying.load();
     info.cpuPercent = (float) (loadMeasurer.getLoadAsPercentage());
     info.kickStep = kickStep.load();
+    info.paused = engine.paused.load();
     return info;
 }
 

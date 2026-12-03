@@ -27,12 +27,13 @@ Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the set
 | `/sherm in kick` | Only the kick goes through `/sherm` (`all` = everything) |
 | `/sherm reso 1 95; /sherm env 70` | Make filter 1 scream on every note |
 | `/sherm lfo 60; /sherm sync 1/16` | Filter wobble locked to the tempo |
+| `/stop`, `/play` | Pause CMDR while Ableton keeps playing, then resume |
 | `/undo`, `/redo` | Undo, redo |
 | `/theme amber`, `/zoom 150`, `/name KICK-1` | Look and instance name |
 | `/art truck` | Show an ASCII drawing (see `ascii/`) |
 | Esc | Back to the home screen |
 
-Tab completes, Up recalls the previous command. With the mouse: drag a knob, Shift for fine control,
+The `/` is added for you as soon as you type. Tab completes, Up recalls the previous command. With the mouse: drag a knob, Shift for fine control,
 double-click for the default value, mouse wheel.
 
 ## Repository layout
