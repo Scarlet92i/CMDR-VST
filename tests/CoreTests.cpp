@@ -3,6 +3,7 @@
 #include "../src/core/Engine.h"
 #include "../src/core/Params.h"
 #include "../src/core/Text.h"
+#include "../src/dsp/Bass.h"
 #include "../src/dsp/Kick.h"
 #include "../src/dsp/Sherm.h"
 
@@ -619,6 +620,175 @@ void testPattern()
     const auto c = e.complete ("/kick se");
     CHECK (std::find (c.begin(), c.end(), "/kick seq") != c.end());
 }
+void testBass()
+{
+    using B = cmdr::dsp::Bass;
+    constexpr double sr = 48000.0;
+    const int step = (int) (sr * 60.0 / 180.0 / 4.0);
+
+    auto renderNotes = [] (const B::Settings& s, std::vector<B::Note> notes, std::vector<int> ducks, int samples)
+    {
+        B bass;
+        bass.prepare (sr);
+        std::vector<float> out ((size_t) samples, 0.0f);
+        constexpr int block = 256;
+        for (int start = 0; start < samples; start += block)
+        {
+            const int n = std::min (block, samples - start);
+            std::vector<B::Note> inBlock;
+            for (auto note : notes)
+                if (note.offset >= start && note.offset < start + n)
+                {
+                    note.offset -= start;
+                    inBlock.push_back (note);
+                }
+            std::vector<int> d;
+            for (int o : ducks)
+                if (o >= start && o < start + n)
+                    d.push_back (o - start);
+            bass.render (out.data() + start, n, s, inBlock.data(), (int) inBlock.size(), d.data(), (int) d.size());
+        }
+        return out;
+    };
+
+    auto rms = [] (const std::vector<float>& x, int a, int b)
+    {
+        double sum = 0.0;
+        b = std::min (b, (int) x.size());
+        for (int i = a; i < b; ++i)
+            sum += (double) x[(size_t) i] * x[(size_t) i];
+        return b > a ? std::sqrt (sum / (double) (b - a)) : 0.0;
+    };
+
+    // Une note : du son pendant la gate, silence après.
+    {
+        B::Settings s;
+        const auto out = renderNotes (s, { { 0, 41.0f, 1.0f, step } }, {}, step * 4);
+        bool finite = true;
+        float peak = 0.0f;
+        for (float v : out)
+        {
+            finite = finite && std::isfinite (v);
+            peak = std::max (peak, std::abs (v));
+        }
+        CHECK (finite);
+        CHECK (peak > 0.1f && peak <= 1.0f);
+        CHECK (rms (out, step / 4, step) > 0.03);
+        CHECK (rms (out, step * 2, step * 4) < 1.0e-4);
+    }
+
+    // Duck : la basse baisse juste après un coup de kick.
+    {
+        B::Settings s;
+        s.duck = 1.0f;
+        const auto free = renderNotes (s, { { 0, 41.0f, 1.0f, step * 4 } }, {}, step * 4);
+        const auto ducked = renderNotes (s, { { 0, 41.0f, 1.0f, step * 4 } }, { step }, step * 4);
+        CHECK (rms (ducked, step + 200, step + 2000) < 0.5 * rms (free, step + 200, step + 2000));
+    }
+
+    // Formes d'onde et réglages extrêmes, notes enchaînées : fini et borné.
+    for (int w = 0; w < 3; ++w)
+    {
+        B::Settings s;
+        s.wave = (B::Wave) w; s.reso = 1.0f; s.envAmount = 1.0f; s.cutoffHz = 8000.0f; s.drive = 1.0f;
+        s.decayMs = 10.0f; s.glideMs = 300.0f; s.levelDb = 6.0f; s.duck = 1.0f;
+        std::vector<B::Note> notes;
+        std::vector<int> ducks;
+        for (int i = 0; i < 200; ++i)
+        {
+            notes.push_back ({ i * 240, 24.0f + (float) ((i * 7) % 60), 1.0f, 200 });
+            ducks.push_back (i * 480);
+        }
+        const auto out = renderNotes (s, notes, ducks, (int) sr);
+        bool ok = true;
+        for (float v : out)
+            ok = ok && std::isfinite (v) && std::abs (v) < 4.0f;
+        CHECK (ok);
+    }
+
+    // CPU : 10 s de doubles croches à 180 BPM.
+    {
+        B::Settings s;
+        std::vector<B::Note> notes;
+        for (int i = 0; i * step < (int) sr * 10; ++i)
+            notes.push_back ({ i * step, 41.0f, 1.0f, step / 2 });
+        const auto t0 = std::chrono::steady_clock::now();
+        renderNotes (s, notes, {}, (int) sr * 10);
+        const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        std::printf ("  /bass : 10 s de doubles croches en %.0f ms (%.2f %% d'un cœur)\n", seconds * 1000.0, seconds * 10.0);
+        CHECK (seconds < 0.5);
+    }
+}
+
+void testBassCommands()
+{
+    MapStore store;
+    cmdr::Engine e (store);
+
+    // Par défaut : tonalité F, octave 2, calée sur les trous du kick.
+    CHECK_NEAR (store.values["bass.key"], 5.0f);
+    CHECK_NEAR (store.values["bass.follow"], 1.0f);
+    CHECK (e.bassPattern.toString (4) == ".xxx");
+
+    // Notes.
+    e.execute ("/bass notes 0 0 7 0 12 0 3 0");
+    CHECK (e.bassNotes[2].load() == 7);
+    CHECK (e.bassNotes[4].load() == 12);
+    e.execute ("/bass notes 99");
+    CHECK (contains (lastMessage (e), "-24"));
+    e.execute ("/bass notes clear");
+    CHECK (e.bassNotes[2].load() == 0);
+
+    // Écrire une séquence sort du mode follow.
+    e.execute ("/bass seq x.x.x.x.");
+    CHECK_NEAR (store.values["bass.follow"], 0.0f);
+    CHECK (e.bassPattern.toString (8) == "x.x.x.x.");
+
+    // /bass seq clear, /bass reset.
+    e.execute ("/bass seq clear");
+    CHECK (e.bassPattern.toString (8) == "........");
+    e.execute ("/bass cut 2000");
+    e.execute ("/bass notes 5 5");
+    e.execute ("/bass reset");
+    CHECK_NEAR (store.values["bass.cut"], 300.0f);
+    CHECK_NEAR (store.values["bass.follow"], 1.0f);
+    CHECK (e.bassNotes[0].load() == 0);
+    CHECK (e.bassPattern.toString (4) == ".xxx");
+
+    // /seq clear vide tout, /seq reset remet tout.
+    e.execute ("/seq clear");
+    CHECK (e.kickPattern.toString (16) == "................");
+    CHECK (e.bassPattern.toString (16) == "................");
+    e.execute ("/seq reset");
+    CHECK (e.kickPattern.toString (16) == "X...x...x...x...");
+    CHECK (e.bassPattern.toString (4) == ".xxx");
+
+    // Clic sur un pas en mode follow : la grille calculée devient éditable.
+    e.toggleStep ("bass.step.0");
+    CHECK_NEAR (store.values["bass.follow"], 0.0f);
+    CHECK (e.bassPattern.get (0) == cmdr::StepPattern::on);
+    CHECK (e.bassPattern.get (1) == cmdr::StepPattern::on);
+    CHECK (e.bassPattern.get (4) == cmdr::StepPattern::off);
+
+    // Panneau : 15 potards + 64 pas, tout tient sur l'écran.
+    e.execute ("/bass steps 64");
+    e.execute ("/bass");
+    cmdr::HostInfo host;
+    host.bassStep = 3;
+    const auto screen = e.render (host, {}, {}, 0.0);
+    CHECK (screen.hotspots.size() == 15 + 64);
+    for (const auto& line : screen.lines)
+    {
+        CHECK (cmdr::text::displayLength (line) == cmdr::Screen::innerWidth + 2);
+        CHECK (line.find ("more line") == std::string::npos);
+    }
+
+    // /reset remet tout le plugin.
+    e.execute ("/kick seq x.x.");
+    e.execute ("/reset");
+    CHECK (e.kickPattern.toString (16) == "X...x...x...x...");
+    CHECK_NEAR (store.values["bass.steps"], 1.0f);
+}
 } // namespace
 
 int main()
@@ -634,6 +804,8 @@ int main()
         { "sherm (commandes)", testShermCommands },
         { "kick (son)", testKick },
         { "kick (séquenceur)", testPattern },
+        { "bass (son)", testBass },
+        { "bass (commandes)", testBassCommands },
     };
 
     for (const auto& [name, fn] : suites)

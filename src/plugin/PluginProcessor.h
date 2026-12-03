@@ -4,6 +4,7 @@
 
 #include "../core/Engine.h"
 #include "ToneSynth.h"
+#include "../dsp/Bass.h"
 #include "../dsp/Kick.h"
 #include "../dsp/Sherm.h"
 #include "../ui/AsciiArt.h"
@@ -82,7 +83,9 @@ private:
     std::unordered_map<std::string, std::atomic<float>*> rawValues;
     ToneSynth tone;
     dsp::Kick kick;
-    std::vector<float> kickBuffer, kickRight;
+    std::vector<float> kickBuffer, bassBuffer;
+    dsp::Bass bass;
+    std::atomic<int> bassStep { -1 };
     std::atomic<int> kickStep { -1 };
     dsp::Sherm sherm;
     std::vector<float> scratch;

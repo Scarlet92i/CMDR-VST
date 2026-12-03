@@ -113,6 +113,30 @@ namespace
         };
         modules.push_back (kick);
 
+        // /bass : basse roulante mental, calée sur le kick.
+        ModuleSpec bass;
+        bass.name = "bass";
+        bass.title = "ROLLING BASS";
+        bass.help = "Rolling bass locked to the kick.";
+        bass.params = {
+            choice ("bass", "key", "KEY", "Key of the bass line.", { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 5),
+            choice ("bass", "oct", "OCTAVE", "Octave (2 = around 87 Hz in F).", { "0", "1", "2", "3", "4" }, 2),
+            choice ("bass", "wave", "WAVE", "Saw, square or sine sub.", { "saw", "square", "sub" }, 0),
+            param ("bass", "cut", "CUTOFF", "Low-pass filter cutoff.", Unit::hertz, 40.0f, 8000.0f, 300.0f, true),
+            param ("bass", "reso", "RESO", "Filter resonance.", Unit::percent, 0.0f, 100.0f, 45.0f),
+            param ("bass", "env", "ENV", "Filter snap on each note.", Unit::percent, 0.0f, 100.0f, 50.0f),
+            param ("bass", "decay", "DECAY", "Length of the filter snap.", Unit::milliseconds, 10.0f, 1000.0f, 120.0f, true),
+            param ("bass", "drive", "DRIVE", "Saturation.", Unit::percent, 0.0f, 100.0f, 40.0f),
+            param ("bass", "glide", "GLIDE", "Slide between notes.", Unit::milliseconds, 0.0f, 300.0f, 0.0f),
+            param ("bass", "length", "LENGTH", "Note length, % of a step.", Unit::percent, 10.0f, 100.0f, 60.0f),
+            param ("bass", "duck", "DUCK", "Ducks under the kick.", Unit::percent, 0.0f, 100.0f, 50.0f),
+            param ("bass", "level", "LEVEL", "Bass volume.", Unit::decibels, -60.0f, 6.0f, -8.0f),
+            choice ("bass", "steps", "STEPS", "Sequencer length (1/16 steps).", { "8", "16", "32", "64" }, 1),
+            choice ("bass", "follow", "FOLLOW", "Play wherever the kick does not.", { "off", "on" }, 1),
+            choice ("bass", "play", "PLAY", "Internal sequencer, MIDI notes, or both.", { "int", "ext", "mix" }, 0),
+        };
+        modules.push_back (bass);
+
         // /sherm : filtres + saturation façon filterbank analogique.
         // L'ordre des réglages suit le panneau : caractère, filtres, enveloppe, LFO.
         ModuleSpec sherm;
@@ -146,7 +170,7 @@ namespace
             choice ("sherm", "sync", "SYNC", "LFO locked to the tempo.", { "off", "1/1", "1/2", "1/4", "1/8", "1/16" }, 0),
             choice ("sherm", "shape", "SHAPE", "LFO waveform.", { "sine", "tri", "saw", "square", "random" }, 0),
             // Ajouter les prochains modules à la fin de la liste (les projets enregistrés restent valides).
-            choice ("sherm", "in", "INPUT", "What goes through sherm.", { "all", "kick", "tone" }, 0),
+            choice ("sherm", "in", "INPUT", "What goes through sherm.", { "all", "kick", "tone", "bass" }, 0),
         };
         modules.push_back (sherm);
 
