@@ -8,6 +8,7 @@
 #include "Params.h"
 #include "Pattern.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <functional>
@@ -24,6 +25,7 @@ struct HostInfo
     bool playing = false;
     float cpuPercent = 0.0f;
     int kickStep = -1;    // pas joué par le séquenceur de /kick, -1 = arrêté
+    int bassStep = -1;
     bool paused = false;  // CMDR en pause (/stop)
 };
 
@@ -97,6 +99,14 @@ public:
 
     // Motifs des séquenceurs (lus par le traitement du son).
     StepPattern kickPattern;
+    StepPattern bassPattern;
+    // Hauteur de chaque pas de /bass, en demi-tons par rapport à la tonalité.
+    std::array<std::atomic<int>, StepPattern::maxSteps> bassNotes;
+
+    // Remet un motif (ou tous, module vide) à son état d'origine.
+    void resetPattern (const std::string& module);
+    std::string bassNotesText (int steps) const;
+    bool parseBassNotes (const std::vector<std::string>& values);
     StepPattern* patternFor (const std::string& module);
     const StepPattern* patternFor (const std::string& module) const;
 
@@ -131,6 +141,7 @@ private:
     std::vector<std::string> commandWords() const;
 
     std::vector<std::string> renderBody (std::vector<Hotspot>& hotspots, int firstRow, int rows, const HostInfo& host, double timeMs) const;
+    bool followsKick (const ModuleSpec& module) const;
     void runPatternCommand (const ModuleSpec& module, StepPattern& pattern, const std::vector<std::string>& tokens, std::vector<Change>& changes);
 
     ParamStore& store;

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CMDR VERSION 0.3.1 LANGUAGES C CXX)
+project(CMDR VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +19,7 @@ add_library(cmdr_core STATIC
     src/core/Params.cpp
     src/core/Engine.cpp
     src/core/Pattern.cpp
+    src/dsp/Bass.cpp
     src/dsp/Kick.cpp
     src/dsp/Sherm.cpp)
 target_include_directories(cmdr_core PUBLIC src)

@@ -18,7 +18,7 @@ const char* const versionString = CMDR_VERSION;
 namespace
 {
     const std::vector<std::string> builtinCommands {
-        "/help", "/home", "/undo", "/redo", "/reset", "/theme", "/zoom", "/name", "/art", "/clear", "/stop", "/play",
+        "/help", "/home", "/undo", "/redo", "/reset", "/theme", "/zoom", "/name", "/art", "/clear", "/stop", "/play", "/seq",
     };
 
     const std::vector<std::string> linuxCommands {
@@ -125,8 +125,49 @@ std::vector<std::vector<std::string>> splitArtFrames (const std::string& art)
 
 Engine::Engine (ParamStore& s) : store (s)
 {
-    // Au premier lancement, /kick tape les 4 temps dès qu'Ableton joue.
-    kickPattern.fourOnTheFloor();
+    resetPattern ({});
+}
+
+void Engine::resetPattern (const std::string& module)
+{
+    // Au premier lancement : /kick tape les 4 temps, /bass roule entre les kicks.
+    if (module.empty() || module == "kick")
+        kickPattern.fourOnTheFloor();
+    if (module.empty() || module == "bass")
+    {
+        bassPattern.parse (".xxx");
+        for (auto& n : bassNotes)
+            n.store (0);
+    }
+}
+
+std::string Engine::bassNotesText (int steps) const
+{
+    std::string s;
+    for (int i = 0; i < steps && i < StepPattern::maxSteps; ++i)
+    {
+        const int n = bassNotes[(size_t) i].load();
+        s += (i > 0 ? " " : "") + std::string (n > 0 ? "+" : "") + std::to_string (n);
+    }
+    return s;
+}
+
+bool Engine::parseBassNotes (const std::vector<std::string>& values)
+{
+    std::vector<int> read;
+    for (const auto& v : values)
+    {
+        char* end = nullptr;
+        const long n = std::strtol (v.c_str(), &end, 10);
+        if (end == v.c_str() || *end != '\0' || n < -24 || n > 24)
+            return false;
+        read.push_back ((int) n);
+    }
+    if (read.empty() || read.size() > (size_t) StepPattern::maxSteps)
+        return false;
+    for (size_t i = 0; i < (size_t) StepPattern::maxSteps; ++i)
+        bassNotes[i].store (read[i % read.size()]);
+    return true;
 }
 
 std::string Engine::currentView() const
@@ -273,12 +314,18 @@ void Engine::setValue (const ParamSpec& spec, float value, std::vector<Change>& 
 
 StepPattern* Engine::patternFor (const std::string& module)
 {
-    return module == "kick" ? &kickPattern : nullptr;
+    return module == "kick" ? &kickPattern : (module == "bass" ? &bassPattern : nullptr);
 }
 
 const StepPattern* Engine::patternFor (const std::string& module) const
 {
-    return module == "kick" ? &kickPattern : nullptr;
+    return module == "kick" ? &kickPattern : (module == "bass" ? &bassPattern : nullptr);
+}
+
+bool Engine::followsKick (const ModuleSpec& module) const
+{
+    const auto* spec = module.find ("follow");
+    return spec != nullptr && store.get (spec->id) > 0.5f;
 }
 
 bool Engine::isStepId (const std::string& id)
@@ -310,6 +357,18 @@ void Engine::toggleStep (const std::string& stepId)
         return;
 
     const int step = std::atoi (stepId.substr (stepId.rfind ('.') + 1).c_str());
+
+    // Toucher un pas de /bass en mode « follow » : on garde ce qui joue et on passe en manuel.
+    if (const auto* m = findModule (module); m != nullptr && followsKick (*m))
+    {
+        for (int i = 0; i < StepPattern::maxSteps; ++i)
+            pattern->set (i, kickPattern.get (i) == StepPattern::off ? StepPattern::on : StepPattern::off);
+        std::vector<Change> changes;
+        setValue (*m->find ("follow"), 0.0f, changes);
+        undoStack.push_back (changes);
+        redoStack.clear();
+    }
+
     const auto c = pattern->get (step);
     pattern->set (step, c == StepPattern::off ? StepPattern::on : (c == StepPattern::on ? StepPattern::accent : StepPattern::off));
     messageLines = { commandFor (stepId) };
@@ -321,6 +380,36 @@ void Engine::runPatternCommand (const ModuleSpec& module, StepPattern& pattern, 
     const std::string prefix = "/" + module.name + " ";
     view = View::module;
     viewModule = module.name;
+
+    if (key == "notes")
+    {
+        const int steps = stepsFor (module, store);
+        if (tokens.size() < 3)
+        {
+            say (prefix + "notes " + bassNotesText (std::min (steps, 16)));
+            return;
+        }
+        if (text::lower (tokens[2]) == "clear" || text::lower (tokens[2]) == "reset")
+        {
+            for (auto& n : bassNotes)
+                n.store (0);
+        }
+        else if (! parseBassNotes ({ tokens.begin() + 2, tokens.end() }))
+        {
+            say ("Notes: semitones from the key, -24 to +24, e.g. " + prefix + "notes 0 0 7 0 12 0 3 0");
+            return;
+        }
+        say (prefix + "notes → " + bassNotesText (std::min (steps, 16)));
+        return;
+    }
+
+    // Écrire un motif à la main sort du mode « follow ».
+    if (followsKick (module) && tokens.size() >= 3 && ! (key == "seq" && tokens.size() < 3))
+    {
+        for (int i = 0; i < StepPattern::maxSteps; ++i)
+            pattern.set (i, kickPattern.get (i) == StepPattern::off ? StepPattern::on : StepPattern::off);
+        setValue (*module.find ("follow"), 0.0f, changes);
+    }
 
     if (key == "step")
     {
@@ -361,6 +450,12 @@ void Engine::runPatternCommand (const ModuleSpec& module, StepPattern& pattern, 
 
     if (lowered == "4" || lowered == "four")
         pattern.fourOnTheFloor();
+    else if (lowered == "reset")
+    {
+        resetPattern (module.name);
+        if (const auto* spec = module.find ("follow"))
+            setValue (*spec, spec->def, changes);
+    }
     else if (lowered == "clear" || lowered == "off")
         pattern.clear();
     else if (lowered == "random")
@@ -399,7 +494,7 @@ void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::
         return;
     }
 
-    if (key == "seq" || key == "step")
+    if (key == "seq" || key == "step" || (key == "notes" && module.name == "bass"))
     {
         if (auto* pattern = patternFor (module.name))
         {
@@ -412,6 +507,7 @@ void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::
     {
         for (const auto& p : module.params)
             setValue (p, p.def, changes);
+        resetPattern (module.name);
         say ("/" + module.name + " reset to defaults.");
         return;
     }
@@ -509,6 +605,8 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
                 lines.push_back (text::padRight ("  seq", 12) + text::padRight ("x...X...", 24) + "Pattern: x hit, X accent, . rest.");
                 lines.push_back (text::padRight ("  seq", 12) + text::padRight ("4|clear|random", 24) + "Ready-made patterns.");
                 lines.push_back (text::padRight ("  step", 12) + text::padRight ("N [x|X|.]", 24) + "Set or toggle one step.");
+                if (module->name == "bass")
+                    lines.push_back (text::padRight ("  notes", 12) + text::padRight ("0 0 7 0 12 …", 24) + "Pitch of each step, semitones.");
             }
             lines.push_back ("");
             lines.push_back ("Example: /" + module->name + " " + module->params.front().key + " "
@@ -535,10 +633,37 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             text::padRight ("  /art [name]", 22) + "show an ASCII drawing",
             text::padRight ("  /home  (Esc)", 22) + "home screen",
             text::padRight ("  /stop  /play", 22) + "pause CMDR, then resume",
+            text::padRight ("  /seq clear|reset", 22) + "empty or restore all sequences",
             "",
             "Tab completes, Up recalls, ';' chains several commands.",
         });
         showText (lines);
+        return true;
+    }
+
+    if (head == "/seq")
+    {
+        if (arg == "clear")
+        {
+            kickPattern.clear();
+            bassPattern.clear();
+            for (const auto* name : { "bass" })
+                if (const auto* m = findModule (name); m != nullptr && followsKick (*m))
+                    setValue (*m->find ("follow"), 0.0f, changes);
+            say ("All sequences cleared.");
+        }
+        else if (arg == "reset")
+        {
+            resetPattern ({});
+            for (const auto* name : { "bass" })
+                if (const auto* m = findModule (name))
+                    setValue (*m->find ("follow"), m->find ("follow")->def, changes);
+            say ("All sequences back to the original patterns.");
+        }
+        else
+        {
+            say ("/seq clear empties every sequence, /seq reset brings back the original patterns.");
+        }
         return true;
     }
 
@@ -602,13 +727,15 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             for (const auto& m : allModules())
                 for (const auto& p : m.params)
                     setValue (p, p.def, changes);
-            say ("All settings are back to their defaults.");
+            resetPattern ({});
+            say ("All settings and patterns are back to their defaults.");
             return true;
         }
         if (const auto* module = findModule (text::startsWith (arg, "/") ? arg.substr (1) : arg))
         {
             for (const auto& p : module->params)
                 setValue (p, p.def, changes);
+            resetPattern (module->name);
             say ("/" + module->name + " reset to defaults.");
             return true;
         }
@@ -794,11 +921,13 @@ std::vector<std::string> Engine::complete (const std::string& line) const
             {
                 candidates.push_back ("seq");
                 candidates.push_back ("step");
+                if (module->name == "bass")
+                    candidates.push_back ("notes");
             }
         }
         else if (tokens.size() == 3 && text::lower (tokens[1]) == "seq" && patternFor (module->name) != nullptr)
         {
-            candidates = { "4", "clear", "random" };
+            candidates = { "4", "clear", "random", "reset" };
         }
         else if (tokens.size() == 3)
         {
@@ -877,7 +1006,15 @@ std::string Engine::commandFor (const std::string& paramId) const
         const auto module = paramId.substr (0, paramId.find ('.'));
         const int step = std::atoi (paramId.substr (paramId.rfind ('.') + 1).c_str());
         const auto* pattern = patternFor (module);
-        return pattern == nullptr ? std::string() : "/" + module + " step " + std::to_string (step + 1) + " " + cellChar (pattern->get (step));
+        if (pattern == nullptr)
+            return {};
+        std::string cmd = "/" + module + " step " + std::to_string (step + 1) + " " + cellChar (pattern->get (step));
+        if (module == "bass")
+        {
+            const int note = bassNotes[(size_t) (step & (StepPattern::maxSteps - 1))].load();
+            cmd += "   (note " + std::string (note > 0 ? "+" : "") + std::to_string (note) + ")";
+        }
+        return cmd;
     }
 
     const auto* spec = findParam (paramId);
@@ -926,7 +1063,8 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
                 break;
 
             body.push_back (" /" + module->name + " — " + module->title);
-            body.emplace_back();
+            if (module->params.size() <= 10)
+                body.emplace_back();
 
             // Les gros modules (/sherm) passent en 6 colonnes serrées pour tenir
             // sur un seul écran.
@@ -964,21 +1102,26 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
             {
                 // Grille du séquenceur : 16 pas par ligne, le pas joué entre < >.
                 const int steps = stepsFor (*module, store);
-                const int playing = module->name == "kick" ? host.kickStep : -1;
+                const int playing = module->name == "kick" ? host.kickStep : (module->name == "bass" ? host.bassStep : -1);
+                const bool follow = followsKick (*module);
+                const int kickSteps = stepsFor (*findModule ("kick"), store);
                 body.emplace_back();
                 for (int rowStart = 0; rowStart < steps; rowStart += 16)
                 {
                     std::string line = " " + text::padRight (std::to_string (rowStart + 1), 3);
                     for (int i = rowStart; i < rowStart + 16 && i < steps; ++i)
                     {
-                        const char c = cellChar (pattern->get (i));
+                        const char c = follow ? (kickPattern.get (i % kickSteps) == StepPattern::off ? 'x' : '.')
+                                              : cellChar (pattern->get (i));
                         const bool here = i == playing;
                         line += std::string (here ? "<" : "[") + (c == '.' ? ' ' : c) + (here ? ">" : "]") + " ";
                         hotspots.push_back ({ firstRow + (int) body.size(), 1 + 4 + (i - rowStart) * 4, 3, 1, module->name + ".step." + std::to_string (i) });
                     }
                     body.push_back (line);
                 }
-                body.push_back (" Click a step: rest > hit > accent.  Type: /" + module->name + " seq x...X...");
+                if ((int) body.size() < rows)
+                    body.push_back (follow ? " Follow: rolls between the kicks. Click a step to draw your own."
+                                           : " Click a step: rest > hit > accent.  Type: /" + module->name + " seq x...X...");
             }
             else if (! compact)
                 body.push_back (" Drag a knob with the mouse, double-click = default value.");

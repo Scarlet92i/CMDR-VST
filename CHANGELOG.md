@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.4.0 — /bass
+
+Rolling mono bass, locked to the kick. It plays before `/sherm`, ducked under every kick hit.
+
+- Sound: `wave` saw/square/sub, low-pass filter (`cut`, `reso`) snapped open on every note (`env`, `decay`),
+  saturation (`drive`), portamento (`glide`), note `length`, sidechain-style `duck` under the kick, `level`.
+- Default: key F, octave 2, plays the three sixteenths between each kick (`follow on`), the classic rolling bass.
+- `key` C..B and `oct` set the root; `/bass notes 0 0 7 0 12 0 3 0` sets the pitch of each step in semitones
+  (`/bass notes clear` puts them back to the root).
+- `follow on`: the bass fills every step where the kick rests, even when you change the kick pattern.
+  Writing a pattern (`/bass seq x.xx...`) or clicking a step switches to `follow off` and keeps the grid as shown.
+- `play`: internal sequencer (`int`), MIDI notes from Ableton (`ext`, the note pitch is used) or both (`mix`).
+- Reset: `/bass seq clear` empties the bass pattern, `/bass reset` restores the bass settings and pattern,
+  `/seq clear` and `/seq reset` act on every sequence at once, `/reset` restores the whole plugin.
+- `/sherm in bass`: only the bass goes through `/sherm`.
+
 ## v0.3.1 — Pause and automatic slash
 
 - `/stop` pauses CMDR: the sequencer and MIDI notes stop triggering sounds and the output fades to silence

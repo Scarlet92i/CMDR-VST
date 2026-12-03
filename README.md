@@ -3,9 +3,9 @@
 A VST3 for **tekno mental / tribe**, driven by typing commands like in a terminal.
 Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the setting changes.
 
-> Current version: **v0.3 — /kick**. The plugin loads in Ableton with its command prompt, settings,
-> level meter and undo, `/kick` (fat distorted kick + step sequencer) and
-> `/sherm` (screaming filters and saturation). The next modules (`/bass`, `/perc`…) arrive one by one.
+> Current version: **v0.4 — /bass**. The plugin loads in Ableton with its command prompt, settings,
+> level meter and undo, `/kick` (fat distorted kick + step sequencer), `/bass` (rolling bass locked to the kick)
+> and `/sherm` (screaming filters and saturation). The next modules (`/monit`, `/perc`…) arrive one by one.
 
 ## Install (Windows)
 
@@ -24,6 +24,9 @@ Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the set
 | `/kick dist fold; /out gain -3` | Several commands at once |
 | `/kick seq X...x...x..xx...` | Kick pattern (`x` hit, `X` accent, `.` rest), plays when Ableton plays |
 | `/kick drive 90; /kick dist fold` | Dirtier kick |
+| `/bass notes 0 0 7 0 12 0 3 0` | Pitch of each bass step, in semitones from the key |
+| `/bass key g; /bass wave square` | Change the bass key and waveform |
+| `/seq clear` / `/seq reset` | Empty every sequence / restore the default ones |
 | `/sherm in kick` | Only the kick goes through `/sherm` (`all` = everything) |
 | `/sherm reso 1 95; /sherm env 70` | Make filter 1 scream on every note |
 | `/sherm lfo 60; /sherm sync 1/16` | Filter wobble locked to the tempo |
