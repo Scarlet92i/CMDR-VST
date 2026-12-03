@@ -82,6 +82,7 @@ namespace
         tone.name = "tone";
         tone.title = "TEST TONE";
         tone.help = "Test synth to check MIDI, audio and commands.";
+        tone.hidden = true; // module secret : /tone marche toujours, « ls -a » le montre
         tone.params = {
             choice ("tone", "wave", "WAVE", "Waveform: sine, saw or square.", { "sine", "saw", "square" }, 1),
             param ("tone", "level", "LEVEL", "Test tone volume.", Unit::decibels, -60.0f, 0.0f, -12.0f),
@@ -90,6 +91,27 @@ namespace
             param ("tone", "tune", "TUNE", "Transpose in semitones.", Unit::semitones, -24.0f, 24.0f, 0.0f),
         };
         modules.push_back (tone);
+
+        // /kick : kick tekno synthétisé + séquenceur pas à pas.
+        ModuleSpec kick;
+        kick.name = "kick";
+        kick.title = "KICK";
+        kick.help = "Fat distorted kick with a step sequencer.";
+        kick.params = {
+            param ("kick", "pitch", "PITCH", "Final pitch of the body.", Unit::hertz, 30.0f, 120.0f, 48.0f, true),
+            param ("kick", "sweep", "SWEEP", "Pitch drop at the start.", Unit::semitones, 0.0f, 60.0f, 36.0f),
+            param ("kick", "bend", "BEND", "Speed of the pitch drop.", Unit::milliseconds, 2.0f, 200.0f, 35.0f, true),
+            param ("kick", "decay", "DECAY", "Length of the body.", Unit::milliseconds, 50.0f, 2000.0f, 320.0f, true),
+            param ("kick", "click", "CLICK", "Attack click level.", Unit::percent, 0.0f, 100.0f, 40.0f),
+            param ("kick", "tone", "TONE", "Click colour, dull to bright.", Unit::percent, 0.0f, 100.0f, 50.0f),
+            param ("kick", "drive", "DRIVE", "Distortion amount.", Unit::percent, 0.0f, 100.0f, 65.0f),
+            choice ("kick", "dist", "DIST", "Distortion type.", { "soft", "hard", "fold" }, 1),
+            param ("kick", "low", "LOW", "Final low-pass filter.", Unit::hertz, 200.0f, 20000.0f, 9000.0f, true),
+            param ("kick", "level", "LEVEL", "Kick volume.", Unit::decibels, -60.0f, 6.0f, -9.0f),
+            choice ("kick", "steps", "STEPS", "Sequencer length (1/16 steps).", { "8", "16", "32", "64" }, 1),
+            choice ("kick", "play", "PLAY", "Internal sequencer, MIDI notes, or both.", { "int", "ext", "mix" }, 0),
+        };
+        modules.push_back (kick);
 
         // /sherm : filtres + saturation façon filterbank analogique.
         // L'ordre des réglages suit le panneau : caractère, filtres, enveloppe, LFO.
@@ -123,6 +145,8 @@ namespace
             param ("sherm", "rate", "RATE", "LFO speed when sync is off.", Unit::hertz, 0.05f, 30.0f, 1.0f, true),
             choice ("sherm", "sync", "SYNC", "LFO locked to the tempo.", { "off", "1/1", "1/2", "1/4", "1/8", "1/16" }, 0),
             choice ("sherm", "shape", "SHAPE", "LFO waveform.", { "sine", "tri", "saw", "square", "random" }, 0),
+            // Ajouter les prochains modules à la fin de la liste (les projets enregistrés restent valides).
+            choice ("sherm", "in", "INPUT", "What goes through sherm.", { "all", "kick", "tone" }, 0),
         };
         modules.push_back (sherm);
 

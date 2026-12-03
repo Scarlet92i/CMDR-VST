@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.0 — /kick
+
+Fat, distorted tekno kick with its own step sequencer. It plays before `/sherm`, so it can go through the filters.
+
+- Sound: sine body with a pitch drop (`pitch`, `sweep`, `bend`), a body that holds then falls (`decay`),
+  attack click (`click`, `tone`), distortion (`drive`, `dist` soft/hard/fold), final low-pass (`low`), `level`.
+- Sequencer: 8/16/32/64 sixteenth steps (`steps`) locked to Ableton's position, runs while Ableton plays.
+  `x` = hit, `X` = accent, `.` = rest. Type `/kick seq x...X...`, use `/kick seq 4|clear|random`,
+  `/kick step N [x|X|.]`, or click the steps in the panel; the playing step shows as `< >`.
+- `play`: internal sequencer (`int`), MIDI notes from Ableton (`ext`) or both (`mix`).
+- Kick hits also retrigger the `/sherm` envelope. The pattern is saved in the Ableton project.
+- `/sherm in all|kick|tone`: choose what goes through `/sherm`; the rest is mixed in untouched.
+- `/tone` (the test synth) is now a secret module: hidden from the home screen, help and completion,
+  still playable by typing it. `ls -a` reveals it.
+
 ## v0.2.0 — /sherm
 
 First real sound module: a filterbank-style block of filters and saturation, placed after the test tone.

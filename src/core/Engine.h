@@ -6,6 +6,7 @@
 #pragma once
 
 #include "Params.h"
+#include "Pattern.h"
 
 #include <chrono>
 #include <functional>
@@ -21,6 +22,7 @@ struct HostInfo
     double bpm = 0.0;     // 0 = inconnu
     bool playing = false;
     float cpuPercent = 0.0f;
+    int kickStep = -1;    // pas joué par le séquenceur de /kick, -1 = arrêté
 };
 
 // Niveaux pour le vumètre, en dB.
@@ -88,6 +90,15 @@ public:
     std::function<std::optional<std::string> (const std::string& name)> artLookup;
     std::function<std::vector<std::string>()> artNames;
 
+    // Motifs des séquenceurs (lus par le traitement du son).
+    StepPattern kickPattern;
+    StepPattern* patternFor (const std::string& module);
+    const StepPattern* patternFor (const std::string& module) const;
+
+    // Clic sur un pas du séquenceur (identifiant "kick.step.N") : silence -> joué -> accent.
+    void toggleStep (const std::string& stepId);
+    static bool isStepId (const std::string& id);
+
     // Fait défiler un texte trop long pour l'écran (aide d'un gros module…).
     void scroll (int lines);
 
@@ -114,7 +125,8 @@ private:
     void unknown (const std::string& word);
     std::vector<std::string> commandWords() const;
 
-    std::vector<std::string> renderBody (std::vector<Hotspot>& hotspots, int firstRow, int rows, double timeMs) const;
+    std::vector<std::string> renderBody (std::vector<Hotspot>& hotspots, int firstRow, int rows, const HostInfo& host, double timeMs) const;
+    void runPatternCommand (const ModuleSpec& module, StepPattern& pattern, const std::vector<std::string>& tokens, std::vector<Change>& changes);
 
     ParamStore& store;
     View view = View::home;
