@@ -82,6 +82,7 @@ namespace
         tone.name = "tone";
         tone.title = "TEST TONE";
         tone.help = "Test synth to check MIDI, audio and commands.";
+        tone.hidden = true; // module secret : /tone marche toujours, « ls -a » le montre
         tone.params = {
             choice ("tone", "wave", "WAVE", "Waveform: sine, saw or square.", { "sine", "saw", "square" }, 1),
             param ("tone", "level", "LEVEL", "Test tone volume.", Unit::decibels, -60.0f, 0.0f, -12.0f),

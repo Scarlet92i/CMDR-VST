@@ -48,6 +48,7 @@ struct ModuleSpec
     std::string title;  // ex. "Son de test"
     std::string help;
     std::vector<ParamSpec> params;
+    bool hidden = false; // absent de l'accueil, de l'aide et de la complétion
 
     const ParamSpec* find (const std::string& key) const;
 };

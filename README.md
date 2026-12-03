@@ -4,7 +4,7 @@ A VST3 for **tekno mental / tribe**, driven by typing commands like in a termina
 Type `/tone` and the panel opens in ASCII art; type `/tone level -6db` and the setting changes.
 
 > Current version: **v0.3 — /kick**. The plugin loads in Ableton with its command prompt, settings,
-> level meter and undo, a small test sound (`/tone`), `/kick` (fat distorted kick + step sequencer) and
+> level meter and undo, `/kick` (fat distorted kick + step sequencer) and
 > `/sherm` (screaming filters and saturation). The next modules (`/bass`, `/perc`…) arrive one by one.
 
 ## Install (Windows)
@@ -18,7 +18,7 @@ Type `/tone` and the panel opens in ASCII art; type `/tone level -6db` and the s
 | Command | Effect |
 | --- | --- |
 | `/help` | List all commands |
-| `/tone` | Open the module's panel |
+| `/kick` | Open the module's panel |
 | `/tone level -6db` | Set a parameter (units: `hz`, `khz`, `ms`, `s`, `db`, `st`, `%`) |
 | `/tone level +3` | Relative change |
 | `/tone wave saw; /out gain -3` | Several commands at once |

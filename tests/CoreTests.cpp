@@ -125,8 +125,14 @@ void testCommands()
     e.execute ("/tone levl 3");
     CHECK (contains (lastMessage (e), "level"));
 
-    e.execute ("/tnoe");
-    CHECK (contains (lastMessage (e), "/tone"));
+    e.execute ("/kcik");
+    CHECK (contains (lastMessage (e), "/kick"));
+
+    // /tone est secret : absent de ls, visible avec ls -a, mais toujours utilisable.
+    e.execute ("ls");
+    CHECK (! contains (lastMessage (e), "tone"));
+    e.execute ("ls -a");
+    CHECK (contains (lastMessage (e), ".tone.mod"));
 
     e.execute ("tone");
     CHECK (contains (lastMessage (e), "/tone"));
@@ -179,8 +185,9 @@ void testCompletion()
     MapStore store;
     cmdr::Engine e (store);
 
-    auto c = e.complete ("/to");
-    CHECK (c.size() == 1 && c[0] == "/tone ");
+    auto c = e.complete ("/ki");
+    CHECK (c.size() == 1 && c[0] == "/kick ");
+    CHECK (e.complete ("/to").empty());
 
     c = e.complete ("/tone le");
     CHECK (c.size() == 1 && c[0] == "/tone level");

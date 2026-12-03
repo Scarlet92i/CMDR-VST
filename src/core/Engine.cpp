@@ -170,7 +170,8 @@ std::vector<std::string> Engine::commandWords() const
 {
     std::vector<std::string> words = builtinCommands;
     for (const auto& m : allModules())
-        words.push_back ("/" + m.name);
+        if (! m.hidden)
+            words.push_back ("/" + m.name);
     for (const auto& c : linuxCommands)
         words.push_back (c);
     return words;
@@ -512,7 +513,8 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             "",
         };
         for (const auto& m : allModules())
-            lines.push_back (text::padRight ("  /" + m.name, 22) + m.help);
+            if (! m.hidden)
+                lines.push_back (text::padRight ("  /" + m.name, 22) + m.help);
         lines.insert (lines.end(), {
             text::padRight ("  /module key value", 22) + "set directly, e.g. /tone level -6db",
             text::padRight ("  /help module", 22) + "settings of a module",
@@ -665,8 +667,10 @@ void Engine::runLinuxCommand (const std::vector<std::string>& tokens)
     if (head == "ls")
     {
         std::string line;
+        const bool all = tokens.size() > 1 && tokens[1].size() > 1 && tokens[1][0] == '-' && tokens[1].find ('a') != std::string::npos;
         for (const auto& m : allModules())
-            line += m.name + ".mod  ";
+            if (! m.hidden || all)
+                line += (m.hidden ? "." : "") + m.name + ".mod  ";
         say (line);
     }
     else if (head == "whoami")
@@ -780,7 +784,8 @@ std::vector<std::string> Engine::complete (const std::string& line) const
     else if (text::lower (tokens[0]) == "/help" || text::lower (tokens[0]) == "/reset" || text::lower (tokens[0]) == "cd")
     {
         for (const auto& m : allModules())
-            candidates.push_back (m.name);
+            if (! m.hidden)
+                candidates.push_back (m.name);
     }
     else if (text::lower (tokens[0]) == "/theme")
     {
@@ -882,9 +887,10 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
 
             body.push_back (" MODULE   DESCRIPTION");
             for (const auto& m : allModules())
-                body.push_back (" " + text::padRight ("/" + m.name, 9) + m.help);
+                if (! m.hidden)
+                    body.push_back (" " + text::padRight ("/" + m.name, 9) + m.help);
             body.emplace_back();
-            body.push_back (" Type /tone to open a module, /help for all commands.");
+            body.push_back (" Type /kick to open a module, /help for all commands.");
             break;
         }
 
