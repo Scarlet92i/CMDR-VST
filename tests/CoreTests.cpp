@@ -789,6 +789,136 @@ void testBassCommands()
     CHECK (e.kickPattern.toString (16) == "X...x...x...x...");
     CHECK_NEAR (store.values["bass.steps"], 1.0f);
 }
+void testMonit()
+{
+    constexpr double sr = 48000.0;
+    constexpr double pi = 3.14159265358979323846;
+
+    // L'anneau garde le dernier son et repère les temps.
+    {
+        cmdr::MonitorTap tap;
+        std::vector<float> l (512), r (512);
+        for (int i = 0; i < 512; ++i)
+        {
+            l[(size_t) i] = (float) i;
+            r[(size_t) i] = (float) -i;
+        }
+        const double beat = 1000.0;
+        tap.push (l.data(), r.data(), 512, sr, true, 0.9, beat);   // le temps 1 tombe à 100 échantillons
+        CHECK (tap.writePosition() == 512);
+        CHECK (tap.lastBeat() == 100);
+        CHECK (tap.lastBar() == -1);
+        float a[4], b[4];
+        CHECK (tap.read (512, 4, a, b));
+        CHECK_NEAR (a[3], 511.0f);
+        CHECK_NEAR (b[0], -508.0f);
+        CHECK (! tap.read (600, 4, a, b));   // pas encore écrit
+        tap.push (l.data(), r.data(), 512, sr, true, 3.9, beat);   // temps 4 = début de mesure
+        CHECK (tap.lastBar() == 512 + 100);
+        tap.push (l.data(), r.data(), 512, sr, false, 0.0, beat);
+        CHECK (tap.lastBeat() == -1);
+    }
+
+    auto feed = [&] (cmdr::MonitorTap& tap, auto&& fn, double seconds)
+    {
+        std::vector<float> l (256), r (256);
+        long long t = 0;
+        for (int blocks = 0; blocks < (int) (seconds * sr / 256); ++blocks)
+        {
+            for (int i = 0; i < 256; ++i, ++t)
+                fn (t, l[(size_t) i], r[(size_t) i]);
+            tap.push (l.data(), r.data(), 256, sr, true, (double) (t - 256) / 24000.0, 24000.0);
+        }
+    };
+
+    // Sinus 1 kHz pleine échelle : le spectre culmine vers 1 kHz, autour de 0 dB.
+    {
+        cmdr::MonitorTap tap;
+        feed (tap, [&] (long long t, float& l, float& r) { l = r = (float) std::sin (2.0 * pi * 1000.0 * (double) t / sr); }, 1.0);
+        cmdr::MonitorAnalyzer a;
+        a.update (tap, 1000.0, cmdr::MonitorAnalyzer::ScopeLength::beat);
+        int best = 0;
+        for (int c = 1; c < cmdr::MonitorAnalyzer::spectrumColumns; ++c)
+            if (a.spectrumDb[(size_t) c] > a.spectrumDb[(size_t) best])
+                best = c;
+        const float f = cmdr::MonitorAnalyzer::columnFrequency (best);
+        CHECK (f > 850.0f && f < 1180.0f);
+        CHECK (std::abs (a.spectrumDb[(size_t) best]) < 2.0f);
+        CHECK (a.spectrumDb[5] < -50.0f);                // rien vers 30 Hz
+        CHECK (std::abs (a.peakHoldDb[0]) < 0.1f);      // crête 0 dB
+        CHECK (std::abs (a.rmsDb[0] + 3.01f) < 0.1f);   // RMS -3 dB
+        CHECK (a.correlation > 0.99f);
+        CHECK (a.widthPercent < 1.0f);
+        CHECK (a.scopeSynced);
+        float top = -1.0f;
+        for (float v : a.scopeMax)
+            top = std::max (top, v);
+        CHECK (top > 0.9f);
+    }
+
+    // Opposition de phase : corrélation -1. Bruit indépendant : vers 0, large.
+    {
+        cmdr::MonitorTap tap;
+        feed (tap, [&] (long long t, float& l, float& r) { l = 0.5f * (float) std::sin (0.01 * (double) t); r = -l; }, 0.5);
+        cmdr::MonitorAnalyzer a;
+        a.update (tap, 1000.0, cmdr::MonitorAnalyzer::ScopeLength::free);
+        CHECK (a.correlation < -0.99f);
+        CHECK (a.widthPercent > 900.0f);
+
+        cmdr::MonitorTap noisy;
+        unsigned seed = 1;
+        auto rnd = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / 16777216.0f - 0.5f; };
+        feed (noisy, [&] (long long, float& l, float& r) { l = rnd(); r = rnd(); }, 0.5);
+        cmdr::MonitorAnalyzer b;
+        b.update (noisy, 1000.0, cmdr::MonitorAnalyzer::ScopeLength::bar);
+        CHECK (std::abs (b.correlation) < 0.1f);
+        CHECK (b.widthPercent > 80.0f && b.widthPercent < 120.0f);
+    }
+
+    // Silence : rien ne casse, rien ne s'affiche de travers.
+    {
+        cmdr::MonitorTap tap;
+        cmdr::MonitorAnalyzer a;
+        a.update (tap, 1000.0, cmdr::MonitorAnalyzer::ScopeLength::beat);
+        CHECK (! a.hasSignal);
+        cmdr::MonitorView view;
+        for (int m = 0; m < 3; ++m)
+        {
+            view.mode = (cmdr::MonitorView::Mode) m;
+            view.frozen = m == 2;
+            const auto lines = cmdr::renderMonitor (a, view);
+            CHECK (lines.size() == 31);
+            for (const auto& line : lines)
+                CHECK (cmdr::text::displayLength (line) == cmdr::Screen::innerWidth + 2);
+        }
+    }
+
+    // Commandes.
+    MapStore store;
+    cmdr::Engine e (store);
+    CHECK (! e.monitOpen);
+    e.execute ("/monit");
+    CHECK (e.monitOpen);
+    e.execute ("/monit scope bar kick");
+    CHECK (e.monit.mode == cmdr::MonitorView::Mode::scope);
+    CHECK (e.monit.length == cmdr::MonitorAnalyzer::ScopeLength::bar);
+    CHECK (e.monit.source == 1);
+    e.execute ("/monit freeze");
+    CHECK (e.monit.frozen);
+    e.execute ("/monit freeze");
+    CHECK (! e.monit.frozen);
+    e.execute ("/monit spectrum");
+    CHECK (e.monit.mode == cmdr::MonitorView::Mode::spectrum);
+    e.execute ("/monit banana");
+    CHECK (contains (lastMessage (e), "/monit [all"));
+    e.execute ("/monit close");
+    CHECK (! e.monitOpen);
+    e.execute ("monit out");
+    CHECK (e.monitOpen);
+    CHECK (e.monit.source == 0);
+    const auto c = e.complete ("/monit sp");
+    CHECK (std::find (c.begin(), c.end(), "/monit spectrum") != c.end());
+}
 } // namespace
 
 int main()
@@ -806,6 +936,7 @@ int main()
         { "kick (séquenceur)", testPattern },
         { "bass (son)", testBass },
         { "bass (commandes)", testBassCommands },
+        { "monit", testMonit },
     };
 
     for (const auto& [name, fn] : suites)

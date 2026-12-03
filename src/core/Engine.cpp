@@ -18,7 +18,7 @@ const char* const versionString = CMDR_VERSION;
 namespace
 {
     const std::vector<std::string> builtinCommands {
-        "/help", "/home", "/undo", "/redo", "/reset", "/theme", "/zoom", "/name", "/art", "/clear", "/stop", "/play", "/seq",
+        "/help", "/home", "/undo", "/redo", "/reset", "/theme", "/zoom", "/name", "/art", "/clear", "/stop", "/play", "/seq", "/monit",
     };
 
     const std::vector<std::string> linuxCommands {
@@ -216,6 +216,64 @@ std::vector<std::string> Engine::commandWords() const
     for (const auto& c : linuxCommands)
         words.push_back (c);
     return words;
+}
+
+void Engine::runMonit (const std::vector<std::string>& tokens)
+{
+    // /monit [all|spectrum|scope] [out|kick|bass] [beat|bar|free] [freeze] — plusieurs mots possibles.
+    const std::string usage = "/monit [all|spectrum|scope] [out|kick|bass] [beat|bar|free] [freeze]";
+    if (tokens.size() == 1)
+    {
+        monitOpen = true;
+        say ("Monitor window open. View: all|spectrum|scope, source: out|kick|bass.");
+        say ("Scope length: beat|bar|free. /monit freeze holds, /monit close.");
+        return;
+    }
+
+    for (size_t i = 1; i < tokens.size(); ++i)
+    {
+        const auto word = text::lower (tokens[i]);
+        if (word == "close" || word == "off" || word == "hide")
+        {
+            monitOpen = false;
+            say ("Monitor window closed.");
+            return;
+        }
+        if (word == "open" || word == "on" || word == "show")
+            ;
+        else if (word == "all" || word == "both")
+            monit.mode = MonitorView::Mode::all;
+        else if (word == "spectrum" || word == "eq" || word == "fft")
+            monit.mode = MonitorView::Mode::spectrum;
+        else if (word == "scope" || word == "wave" || word == "waveform")
+            monit.mode = MonitorView::Mode::scope;
+        else if (word == "out" || word == "master")
+            monit.source = 0;
+        else if (word == "kick" || word == "/kick")
+            monit.source = 1;
+        else if (word == "bass" || word == "/bass")
+            monit.source = 2;
+        else if (word == "beat")
+            monit.length = MonitorAnalyzer::ScopeLength::beat;
+        else if (word == "bar")
+            monit.length = MonitorAnalyzer::ScopeLength::bar;
+        else if (word == "free")
+            monit.length = MonitorAnalyzer::ScopeLength::free;
+        else if (word == "freeze" || word == "hold")
+            monit.frozen = ! monit.frozen;
+        else
+        {
+            say ("Unknown /monit option: " + tokens[i] + ".");
+            say (usage);
+            return;
+        }
+    }
+
+    monitOpen = true;
+    const char* modeName = monit.mode == MonitorView::Mode::all ? "spectrum + scope"
+                         : monit.mode == MonitorView::Mode::spectrum ? "spectrum" : "scope";
+    say ("Monitor: " + std::string (modeName) + ", source " + monitorSourceName (monit.source)
+         + (monit.frozen ? ", frozen (/monit freeze to resume)." : "."));
 }
 
 void Engine::unknown (const std::string& word)
@@ -634,6 +692,7 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             text::padRight ("  /home  (Esc)", 22) + "home screen",
             text::padRight ("  /stop  /play", 22) + "pause CMDR, then resume",
             text::padRight ("  /seq clear|reset", 22) + "empty or restore all sequences",
+            text::padRight ("  /monit", 22) + "signal monitor window (spectrum, scope)",
             "",
             "Tab completes, Up recalls, ';' chains several commands.",
         });
@@ -664,6 +723,12 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
         {
             say ("/seq clear empties every sequence, /seq reset brings back the original patterns.");
         }
+        return true;
+    }
+
+    if (head == "/monit" || head == "/monitor")
+    {
+        runMonit (tokens);
         return true;
     }
 
@@ -940,6 +1005,10 @@ std::vector<std::string> Engine::complete (const std::string& line) const
         for (const auto& m : allModules())
             if (! m.hidden)
                 candidates.push_back (m.name);
+    }
+    else if (text::lower (tokens[0]) == "/monit" && tokens.size() == 2)
+    {
+        candidates = { "all", "spectrum", "scope", "out", "kick", "bass", "beat", "bar", "free", "freeze", "close" };
     }
     else if (text::lower (tokens[0]) == "/theme")
     {

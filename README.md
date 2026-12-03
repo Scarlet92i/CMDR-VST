@@ -3,9 +3,10 @@
 A VST3 for **tekno mental / tribe**, driven by typing commands like in a terminal.
 Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the setting changes.
 
-> Current version: **v0.4 — /bass**. The plugin loads in Ableton with its command prompt, settings,
+> Current version: **v0.5 — /monit**. The plugin loads in Ableton with its command prompt, settings,
 > level meter and undo, `/kick` (fat distorted kick + step sequencer), `/bass` (rolling bass locked to the kick)
-> and `/sherm` (screaming filters and saturation). The next modules (`/monit`, `/perc`…) arrive one by one.
+> and `/sherm` (screaming filters and saturation), plus the `/monit` window (spectrum, scope, stereo meters).
+> The next modules (`/perc`, `/arp`…) arrive one by one.
 
 ## Install (Windows)
 
@@ -27,6 +28,8 @@ Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the set
 | `/bass notes 0 0 7 0 12 0 3 0` | Pitch of each bass step, in semitones from the key |
 | `/bass key g; /bass wave square` | Change the bass key and waveform |
 | `/seq clear` / `/seq reset` | Empty every sequence / restore the default ones |
+| `/monit` | Open the monitor window (spectrum, scope, meters) |
+| `/monit scope bar bass` | Scope of the bass alone, one bar long |
 | `/sherm in kick` | Only the kick goes through `/sherm` (`all` = everything) |
 | `/sherm reso 1 95; /sherm env 70` | Make filter 1 scream on every note |
 | `/sherm lfo 60; /sherm sync 1/16` | Filter wobble locked to the tempo |
@@ -72,6 +75,7 @@ Development tool (screenshots and audio previews without a DAW):
 ```
 cmdr_devtool screenshot preview.png "/kick" "/kick level -6db"
 cmdr_devtool render preview.wav nomidi bpm:180 "/kick drive 90"
+cmdr_devtool monit monit.png nomidi bpm:180 "/monit spectrum"
 ```
 
 ## Versions

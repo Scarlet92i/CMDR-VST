@@ -5,6 +5,7 @@
 // Il charge le vrai plugin, exécute des commandes, puis fait une capture de
 // l'interface ou un extrait audio, pour vérifier sans ouvrir Ableton.
 #include "../src/plugin/PluginProcessor.h"
+#include "../src/ui/MonitorWindow.h"
 #include "../src/ui/PluginEditor.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -75,7 +76,7 @@ int main (int argc, char** argv)
 
     if (argc < 3)
     {
-        std::puts ("usage: cmdr_devtool screenshot|render <fichier> [commandes...]");
+        std::puts ("usage: cmdr_devtool screenshot|render|monit|bench <fichier> [commandes...]");
         return 1;
     }
 
@@ -115,6 +116,26 @@ int main (int argc, char** argv)
         float peak = audio.getMagnitude (0, audio.getNumSamples());
         std::printf ("%s : %.1f s, pic %.1f dB\n", file.getFullPathName().toRawUTF8(), audio.getNumSamples() / sampleRate,
                      juce::Decibels::gainToDecibels (peak));
+        return 0;
+    }
+
+    if (mode == "monit")
+    {
+        // Fenêtre /monit : 2 s de son pour remplir le spectre et le scope.
+        processor.monitorTap.enabled.store (true);
+        processor.monitorTap.source.store (processor.getEngine().monit.source);
+        auto view = std::make_unique<cmdr::MonitorComponent> (processor);
+        juce::AudioBuffer<float> audio;
+        for (int i = 0; i < 40; ++i)
+        {
+            process (processor, audio, sampleRate, blockSize, 0.05);
+            view->refreshNow();
+        }
+        const auto image = view->createComponentSnapshot (view->getLocalBounds(), true, 2.0f);
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        juce::PNGImageFormat().writeImageToStream (image, stream);
+        std::printf ("%s : %dx%d\n", file.getFullPathName().toRawUTF8(), image.getWidth(), image.getHeight());
         return 0;
     }
 
