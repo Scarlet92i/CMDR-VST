@@ -328,7 +328,8 @@ void CmdrEditor::mouseMove (const juce::MouseEvent& e)
 {
     const auto* h = hotspotAt (e.position);
     hoverId = h != nullptr ? h->paramId : std::string();
-    setMouseCursor (h != nullptr ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
+    setMouseCursor (h == nullptr ? juce::MouseCursor::NormalCursor
+                                 : (Engine::isStepId (h->paramId) ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::UpDownResizeCursor));
 }
 
 void CmdrEditor::mouseExit (const juce::MouseEvent&)
@@ -342,6 +343,12 @@ void CmdrEditor::mouseDown (const juce::MouseEvent& e)
     if (h == nullptr)
     {
         prompt.grabKeyboardFocus();
+        return;
+    }
+
+    if (Engine::isStepId (h->paramId))
+    {
+        engine.toggleStep (h->paramId);
         return;
     }
 

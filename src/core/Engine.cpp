@@ -123,7 +123,11 @@ std::vector<std::vector<std::string>> splitArtFrames (const std::string& art)
     return frames;
 }
 
-Engine::Engine (ParamStore& s) : store (s) {}
+Engine::Engine (ParamStore& s) : store (s)
+{
+    // Au premier lancement, /kick tape les 4 temps dès qu'Ableton joue.
+    kickPattern.fourOnTheFloor();
+}
 
 std::string Engine::currentView() const
 {
@@ -256,6 +260,116 @@ void Engine::setValue (const ParamSpec& spec, float value, std::vector<Change>& 
     changes.push_back ({ spec.id, before, value });
 }
 
+StepPattern* Engine::patternFor (const std::string& module)
+{
+    return module == "kick" ? &kickPattern : nullptr;
+}
+
+const StepPattern* Engine::patternFor (const std::string& module) const
+{
+    return module == "kick" ? &kickPattern : nullptr;
+}
+
+bool Engine::isStepId (const std::string& id)
+{
+    return id.find (".step.") != std::string::npos;
+}
+
+namespace
+{
+    int stepsFor (const ModuleSpec& module, const ParamStore& store)
+    {
+        static constexpr int counts[] = { 8, 16, 32, 64 };
+        if (const auto* spec = module.find ("steps"))
+            return counts[std::clamp ((int) std::lround (store.get (spec->id)), 0, 3)];
+        return 16;
+    }
+
+    char cellChar (StepPattern::Cell c)
+    {
+        return c == StepPattern::accent ? 'X' : (c == StepPattern::on ? 'x' : '.');
+    }
+} // namespace
+
+void Engine::toggleStep (const std::string& stepId)
+{
+    const auto module = stepId.substr (0, stepId.find ('.'));
+    auto* pattern = patternFor (module);
+    if (pattern == nullptr || ! isStepId (stepId))
+        return;
+
+    const int step = std::atoi (stepId.substr (stepId.rfind ('.') + 1).c_str());
+    const auto c = pattern->get (step);
+    pattern->set (step, c == StepPattern::off ? StepPattern::on : (c == StepPattern::on ? StepPattern::accent : StepPattern::off));
+    messageLines = { commandFor (stepId) };
+}
+
+void Engine::runPatternCommand (const ModuleSpec& module, StepPattern& pattern, const std::vector<std::string>& tokens, std::vector<Change>& changes)
+{
+    const auto key = text::lower (tokens[1]);
+    const std::string prefix = "/" + module.name + " ";
+    view = View::module;
+    viewModule = module.name;
+
+    if (key == "step")
+    {
+        const int n = tokens.size() >= 3 ? std::atoi (tokens[2].c_str()) : 0;
+        const int steps = stepsFor (module, store);
+        if (n < 1 || n > steps)
+        {
+            say (prefix + "step: give a step number from 1 to " + std::to_string (steps) + ", e.g. " + prefix + "step 5 X");
+            return;
+        }
+        const std::string id = module.name + ".step." + std::to_string (n - 1);
+        if (tokens.size() >= 4)
+        {
+            const auto& v = tokens[3];
+            const auto c = v == "X" || v == "2" ? StepPattern::accent : (v == "x" || v == "1" || v == "on" ? StepPattern::on : StepPattern::off);
+            pattern.set (n - 1, c);
+            messageLines.push_back (commandFor (id));
+        }
+        else
+        {
+            toggleStep (id);
+        }
+        return;
+    }
+
+    // /kick seq …
+    const int steps = stepsFor (module, store);
+    if (tokens.size() < 3)
+    {
+        say (prefix + "seq " + pattern.toString (steps));
+        return;
+    }
+
+    std::string arg;
+    for (size_t i = 2; i < tokens.size(); ++i)
+        arg += tokens[i];
+    const auto lowered = text::lower (arg);
+
+    if (lowered == "4" || lowered == "four")
+        pattern.fourOnTheFloor();
+    else if (lowered == "clear" || lowered == "off")
+        pattern.clear();
+    else if (lowered == "random")
+        pattern.randomise ((std::uint32_t) std::chrono::steady_clock::now().time_since_epoch().count());
+    else
+    {
+        const int read = pattern.parse (arg);
+        if (read == 0)
+        {
+            say ("Pattern: x = hit, X = accent, . = rest, e.g. " + prefix + "seq x...x...x...X...");
+            return;
+        }
+        // Un motif de 8, 16, 32 ou 64 pas règle aussi la longueur.
+        if (const auto* spec = module.find ("steps"); spec != nullptr && (read == 8 || read == 16 || read == 32 || read == 64))
+            setValue (*spec, (float) (read == 8 ? 0 : read == 16 ? 1 : read == 32 ? 2 : 3), changes);
+    }
+
+    say (prefix + "seq → " + pattern.toString (stepsFor (module, store)));
+}
+
 void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::string>& tokens, std::vector<Change>& changes)
 {
     if (tokens.size() == 1)
@@ -272,6 +386,15 @@ void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::
     {
         executeOne ("/help " + module.name, changes);
         return;
+    }
+
+    if (key == "seq" || key == "step")
+    {
+        if (auto* pattern = patternFor (module.name))
+        {
+            runPatternCommand (module, *pattern, tokens, changes);
+            return;
+        }
     }
 
     if (key == "reset")
@@ -369,6 +492,12 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
                     range = formatValue (p, p.min) + " … " + formatValue (p, p.max);
                 }
                 lines.push_back (text::padRight ("  " + p.key, 12) + text::padRight (range, 24) + p.help);
+            }
+            if (patternFor (module->name) != nullptr)
+            {
+                lines.push_back (text::padRight ("  seq", 12) + text::padRight ("x...X...", 24) + "Pattern: x hit, X accent, . rest.");
+                lines.push_back (text::padRight ("  seq", 12) + text::padRight ("4|clear|random", 24) + "Ready-made patterns.");
+                lines.push_back (text::padRight ("  step", 12) + text::padRight ("N [x|X|.]", 24) + "Set or toggle one step.");
             }
             lines.push_back ("");
             lines.push_back ("Example: /" + module->name + " " + module->params.front().key + " "
@@ -632,6 +761,15 @@ std::vector<std::string> Engine::complete (const std::string& line) const
                 candidates.push_back (p.key);
             candidates.push_back ("reset");
             candidates.push_back ("help");
+            if (patternFor (module->name) != nullptr)
+            {
+                candidates.push_back ("seq");
+                candidates.push_back ("step");
+            }
+        }
+        else if (tokens.size() == 3 && text::lower (tokens[1]) == "seq" && patternFor (module->name) != nullptr)
+        {
+            candidates = { "4", "clear", "random" };
         }
         else if (tokens.size() == 3)
         {
@@ -704,6 +842,14 @@ void Engine::resetToDefault (const std::string& paramId)
 
 std::string Engine::commandFor (const std::string& paramId) const
 {
+    if (isStepId (paramId))
+    {
+        const auto module = paramId.substr (0, paramId.find ('.'));
+        const int step = std::atoi (paramId.substr (paramId.rfind ('.') + 1).c_str());
+        const auto* pattern = patternFor (module);
+        return pattern == nullptr ? std::string() : "/" + module + " step " + std::to_string (step + 1) + " " + cellChar (pattern->get (step));
+    }
+
     const auto* spec = findParam (paramId);
     if (spec == nullptr)
         return {};
@@ -714,7 +860,7 @@ std::string Engine::commandFor (const std::string& paramId) const
     return "/" + module + " " + spec->key + " " + value;
 }
 
-std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int firstRow, int rows, double timeMs) const
+std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int firstRow, int rows, const HostInfo& host, double timeMs) const
 {
     std::vector<std::string> body;
 
@@ -783,7 +929,27 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
                     body.emplace_back();
             }
 
-            if (! compact)
+            if (const auto* pattern = patternFor (module->name))
+            {
+                // Grille du séquenceur : 16 pas par ligne, le pas joué entre < >.
+                const int steps = stepsFor (*module, store);
+                const int playing = module->name == "kick" ? host.kickStep : -1;
+                body.emplace_back();
+                for (int rowStart = 0; rowStart < steps; rowStart += 16)
+                {
+                    std::string line = " " + text::padRight (std::to_string (rowStart + 1), 3);
+                    for (int i = rowStart; i < rowStart + 16 && i < steps; ++i)
+                    {
+                        const char c = cellChar (pattern->get (i));
+                        const bool here = i == playing;
+                        line += std::string (here ? "<" : "[") + (c == '.' ? ' ' : c) + (here ? ">" : "]") + " ";
+                        hotspots.push_back ({ firstRow + (int) body.size(), 1 + 4 + (i - rowStart) * 4, 3, 1, module->name + ".step." + std::to_string (i) });
+                    }
+                    body.push_back (line);
+                }
+                body.push_back (" Click a step: rest > hit > accent.  Type: /" + module->name + " seq x...X...");
+            }
+            else if (! compact)
                 body.push_back (" Drag a knob with the mouse, double-click = default value.");
             break;
         }
@@ -855,7 +1021,7 @@ Screen Engine::render (const HostInfo& host, const MeterState& meter, const std:
 
     constexpr int bodyRows = 15;
     std::vector<Hotspot> hotspots;
-    for (const auto& l : renderBody (hotspots, (int) out.size(), bodyRows, timeMs))
+    for (const auto& l : renderBody (hotspots, (int) out.size(), bodyRows, host, timeMs))
         out.push_back (boxLine (l));
     screen.hotspots = hotspots;
 

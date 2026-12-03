@@ -33,15 +33,36 @@ juce::MidiBuffer notesFor (int block, int blockSize, double sampleRate)
     return midi;
 }
 
+// Fausse lecture Ableton : tempo fixe, lecture lancée, position qui avance.
+struct FakePlayHead : juce::AudioPlayHead
+{
+    double bpm = 174.0;
+    double ppq = 0.0;
+
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm (bpm);
+        info.setPpqPosition (ppq);
+        info.setIsPlaying (true);
+        return info;
+    }
+};
+
+FakePlayHead playHead;
+bool withMidi = true;
+
 void process (cmdr::CmdrProcessor& p, juce::AudioBuffer<float>& out, double sampleRate, int blockSize, double seconds)
 {
+    p.setPlayHead (&playHead);
     const int blocks = (int) std::ceil (seconds * sampleRate / blockSize);
     out.setSize (2, blocks * blockSize);
     juce::AudioBuffer<float> block (2, blockSize);
     for (int b = 0; b < blocks; ++b)
     {
-        auto midi = notesFor (b, blockSize, sampleRate);
+        auto midi = withMidi ? notesFor (b, blockSize, sampleRate) : juce::MidiBuffer();
         p.processBlock (block, midi);
+        playHead.ppq += blockSize * playHead.bpm / 60.0 / sampleRate;
         for (int ch = 0; ch < 2; ++ch)
             out.copyFrom (ch, b * blockSize, block, ch, 0, blockSize);
     }
@@ -71,7 +92,11 @@ int main (int argc, char** argv)
     for (int i = 3; i < argc; ++i)
     {
         const juce::String arg (juce::CharPointer_UTF8 (argv[i]));
-        if (arg.startsWith ("type:"))
+        if (arg.startsWith ("bpm:"))
+            playHead.bpm = arg.fromFirstOccurrenceOf ("bpm:", false, false).getDoubleValue();
+        else if (arg.startsWith ("nomidi"))
+            withMidi = false;
+        else if (arg.startsWith ("type:"))
             typed = arg.fromFirstOccurrenceOf ("type:", false, false);
         else
             processor.getEngine().execute (arg.toStdString());

@@ -1,6 +1,8 @@
 #include "PluginProcessor.h"
 #include "../ui/PluginEditor.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace cmdr
@@ -108,7 +110,9 @@ void CmdrProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     tone.prepare (sampleRate);
     sherm.prepare (sampleRate);
+    kick.prepare (sampleRate);
     scratch.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
+    kickBuffer.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     limiterEnvelope = 0.0f;
     // Relâche du limiteur : environ 80 ms.
     limiterRelease = (float) std::exp (-1.0 / (0.080 * sampleRate));
@@ -149,12 +153,69 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     toneSettings.tuneSemitones = value ("tone.tune");
     tone.render (buffer, midi, toneSettings);
 
-    // /sherm : relancé par chaque note jouée.
-    int triggers[64];
+    const int n = buffer.getNumSamples();
+
+    // /kick : séquenceur interne (pas de 1/16 calés sur Ableton) et/ou notes MIDI.
+    dsp::Kick::Hit hits[80];
+    int numHits = 0;
+    const int playMode = (int) std::lround (value ("kick.play")); // 0 int, 1 ext, 2 mix
+    const int steps = std::array<int, 4> { 8, 16, 32, 64 }[(size_t) juce::jlimit (0, 3, (int) std::lround (value ("kick.steps")))];
+    int currentStep = -1;
+
+    if (playMode != 1 && transport.hasPosition && transport.bpm > 0.0)
+    {
+        const double samplesPerStep = getSampleRate() * 60.0 / transport.bpm * 0.25;
+        const double startStep = transport.ppq * 4.0;
+        const double endStep = startStep + (double) n / samplesPerStep;
+        currentStep = (int) (((long long) std::floor (startStep)) % steps);
+
+        for (auto k = (long long) std::ceil (startStep - 1.0e-9); (double) k < endStep && numHits < 64; ++k)
+        {
+            const int step = (int) (((k % steps) + steps) % steps);
+            const auto cell = engine.kickPattern.get (step);
+            if (cell == StepPattern::off)
+                continue;
+            const int offset = juce::jlimit (0, n - 1, (int) std::lround (((double) k - startStep) * samplesPerStep));
+            hits[numHits++] = { offset, cell == StepPattern::accent ? 1.0f : 0.8f };
+        }
+    }
+    kickStep.store (currentStep);
+
+    if (playMode != 0)
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn() && numHits < 80)
+                hits[numHits++] = { metadata.samplePosition, metadata.getMessage().getFloatVelocity() };
+
+    std::sort (hits, hits + numHits, [] (const auto& a, const auto& b) { return a.offset < b.offset; });
+
+    dsp::Kick::Settings ks;
+    ks.pitchHz = value ("kick.pitch");
+    ks.sweepSt = value ("kick.sweep");
+    ks.bendMs = value ("kick.bend");
+    ks.decayMs = value ("kick.decay");
+    ks.click = value ("kick.click") * 0.01f;
+    ks.tone = value ("kick.tone") * 0.01f;
+    ks.drive = value ("kick.drive") * 0.01f;
+    ks.dist = (dsp::Kick::Dist) juce::jlimit (0, 2, (int) std::lround (value ("kick.dist")));
+    ks.lowHz = value ("kick.low");
+    ks.levelDb = value ("kick.level");
+
+    if ((int) kickBuffer.size() < n)
+        kickBuffer.resize ((size_t) n);
+    std::fill (kickBuffer.begin(), kickBuffer.begin() + n, 0.0f);
+    kick.render (kickBuffer.data(), n, ks, hits, numHits);
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+        buffer.addFrom (ch, 0, kickBuffer.data(), n);
+
+    // /sherm : enveloppe relancée par chaque note jouée et chaque coup de kick.
+    int triggers[96];
     int numTriggers = 0;
     for (const auto metadata : midi)
-        if (metadata.getMessage().isNoteOn() && numTriggers < 64)
+        if (metadata.getMessage().isNoteOn() && numTriggers < 96)
             triggers[numTriggers++] = metadata.samplePosition;
+    for (int h = 0; h < numHits && numTriggers < 96; ++h)
+        triggers[numTriggers++] = hits[h].offset;
+    std::sort (triggers, triggers + numTriggers);
 
     const auto mode = [] (float v) { return (dsp::Sherm::Mode) juce::jlimit (0, 3, (int) std::lround (v)); };
     dsp::Sherm::Settings sh;
@@ -181,7 +242,6 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     sh.lfoSync = (int) std::lround (value ("sherm.sync"));
     sh.lfoShape = (dsp::Sherm::Shape) juce::jlimit (0, 4, (int) std::lround (value ("sherm.shape")));
 
-    const int n = buffer.getNumSamples();
     float* left = buffer.getWritePointer (0);
     float* right = nullptr;
     if (buffer.getNumChannels() > 1)
@@ -235,6 +295,7 @@ HostInfo CmdrProcessor::getHostInfo() const
     info.bpm = hostBpm.load();
     info.playing = hostPlaying.load();
     info.cpuPercent = (float) (loadMeasurer.getLoadAsPercentage());
+    info.kickStep = kickStep.load();
     return info;
 }
 
@@ -251,6 +312,7 @@ void CmdrProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("theme", juce::String (engine.settings.theme), nullptr);
     tree.setProperty ("zoom", engine.settings.zoom, nullptr);
     tree.setProperty ("name", juce::String (engine.settings.name), nullptr);
+    tree.setProperty ("kickPattern", juce::String (engine.kickPattern.toString (StepPattern::maxSteps)), nullptr);
 
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
@@ -275,6 +337,8 @@ void CmdrProcessor::setStateInformation (const void* data, int sizeInBytes)
     engine.settings.theme = theme.toStdString();
     engine.settings.zoom = juce::jlimit (100, 200, (int) tree.getProperty ("zoom", 100));
     engine.settings.name = tree.getProperty ("name", "CMDR-1").toString().toStdString();
+    if (tree.hasProperty ("kickPattern"))
+        engine.kickPattern.parse (tree.getProperty ("kickPattern").toString().toStdString());
 }
 } // namespace cmdr
 

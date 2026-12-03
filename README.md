@@ -3,9 +3,9 @@
 A VST3 for **tekno mental / tribe**, driven by typing commands like in a terminal.
 Type `/tone` and the panel opens in ASCII art; type `/tone level -6db` and the setting changes.
 
-> Current version: **v0.2 — /sherm**. The plugin loads in Ableton with its command prompt, settings,
-> level meter and undo, a small test sound (`/tone`) and the first real module: `/sherm`, screaming filters
-> and saturation. The next modules (`/kick`, `/bass`…) arrive one by one.
+> Current version: **v0.3 — /kick**. The plugin loads in Ableton with its command prompt, settings,
+> level meter and undo, a small test sound (`/tone`), `/kick` (fat distorted kick + step sequencer) and
+> `/sherm` (screaming filters and saturation). The next modules (`/bass`, `/perc`…) arrive one by one.
 
 ## Install (Windows)
 
@@ -22,6 +22,8 @@ Type `/tone` and the panel opens in ASCII art; type `/tone level -6db` and the s
 | `/tone level -6db` | Set a parameter (units: `hz`, `khz`, `ms`, `s`, `db`, `st`, `%`) |
 | `/tone level +3` | Relative change |
 | `/tone wave saw; /out gain -3` | Several commands at once |
+| `/kick seq X...x...x..xx...` | Kick pattern (`x` hit, `X` accent, `.` rest), plays when Ableton plays |
+| `/kick drive 90; /kick dist fold` | Dirtier kick |
 | `/sherm reso 1 95; /sherm env 70` | Make filter 1 scream on every note |
 | `/sherm lfo 60; /sherm sync 1/16` | Filter wobble locked to the tempo |
 | `/undo`, `/redo` | Undo, redo |

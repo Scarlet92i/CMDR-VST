@@ -3,8 +3,10 @@
 #include "../src/core/Engine.h"
 #include "../src/core/Params.h"
 #include "../src/core/Text.h"
+#include "../src/dsp/Kick.h"
 #include "../src/dsp/Sherm.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -415,6 +417,183 @@ void testShermCommands()
             showsExample = true;
     CHECK (showsExample);
 }
+
+// ---------------------------------------------------------------------------
+// /kick : son, séquenceur et commandes.
+// ---------------------------------------------------------------------------
+void testKick()
+{
+    using K = cmdr::dsp::Kick;
+    constexpr double sr = 48000.0;
+
+    auto renderHits = [] (const K::Settings& s, std::vector<K::Hit> hits, int samples)
+    {
+        K kick;
+        kick.prepare (sr);
+        std::vector<float> out ((size_t) samples, 0.0f);
+        constexpr int block = 256;
+        for (int start = 0; start < samples; start += block)
+        {
+            const int n = std::min (block, samples - start);
+            std::vector<K::Hit> inBlock;
+            for (const auto& h : hits)
+                if (h.offset >= start && h.offset < start + n)
+                    inBlock.push_back ({ h.offset - start, h.velocity });
+            kick.render (out.data() + start, n, s, inBlock.data(), (int) inBlock.size());
+        }
+        return out;
+    };
+
+    auto rmsBetween = [] (const std::vector<float>& x, double fromS, double toS)
+    {
+        double sum = 0.0;
+        const auto a = (size_t) (fromS * sr), b = std::min (x.size(), (size_t) (toS * sr));
+        for (size_t i = a; i < b; ++i)
+            sum += (double) x[i] * x[i];
+        return b > a ? std::sqrt (sum / (double) (b - a)) : 0.0;
+    };
+
+    // Un coup : du son au début, silence après la fin du corps.
+    {
+        K::Settings s;
+        const auto out = renderHits (s, { { 0, 1.0f } }, (int) sr);
+        bool finite = true;
+        float peak = 0.0f;
+        for (float v : out)
+        {
+            finite = finite && std::isfinite (v);
+            peak = std::max (peak, std::abs (v));
+        }
+        CHECK (finite);
+        CHECK (peak > 0.2f && peak <= 1.0f);
+        CHECK (rmsBetween (out, 0.0, 0.2) > 0.1);
+        CHECK (rmsBetween (out, 0.7, 1.0) < 0.001);
+    }
+
+    // decay plus long = corps plus long.
+    {
+        K::Settings shortKick, longKick;
+        shortKick.decayMs = 150.0f;
+        longKick.decayMs = 800.0f;
+        const auto a = renderHits (shortKick, { { 0, 1.0f } }, (int) sr);
+        const auto b = renderHits (longKick, { { 0, 1.0f } }, (int) sr);
+        CHECK (rmsBetween (b, 0.3, 0.5) > 10.0 * rmsBetween (a, 0.3, 0.5) + 1.0e-4);
+    }
+
+    // Relance pendant un coup : pas de saut brutal (le coup précédent s'efface).
+    {
+        K::Settings s;
+        s.drive = 0.0f; s.dist = K::Dist::soft; s.click = 0.0f;
+        const auto out = renderHits (s, { { 0, 1.0f }, { 4800, 1.0f } }, 9600);
+        float maxJump = 0.0f;
+        for (size_t i = 4790; i < 4810; ++i)
+            maxJump = std::max (maxJump, std::abs (out[i + 1] - out[i]));
+        CHECK (maxJump < 0.35f);
+    }
+
+    // Réglages extrêmes, coups très rapprochés : fini et borné.
+    for (int d = 0; d < 3; ++d)
+    {
+        K::Settings s;
+        s.dist = (K::Dist) d; s.drive = 1.0f; s.click = 1.0f; s.tone = 1.0f; s.sweepSt = 60.0f;
+        s.bendMs = 2.0f; s.decayMs = 2000.0f; s.lowHz = 20000.0f; s.levelDb = 6.0f; s.pitchHz = 120.0f;
+        std::vector<K::Hit> hits;
+        for (int i = 0; i < 200; ++i)
+            hits.push_back ({ i * 240, 1.0f });
+        const auto out = renderHits (s, hits, (int) sr);
+        bool ok = true;
+        for (float v : out)
+            ok = ok && std::isfinite (v) && std::abs (v) < 4.0f;
+        CHECK (ok);
+    }
+
+    // CPU : 10 s à 190 BPM en doubles croches.
+    {
+        K::Settings s;
+        std::vector<K::Hit> hits;
+        const int stepSamples = (int) (sr * 60.0 / 190.0 / 4.0);
+        for (int i = 0; i * stepSamples < (int) sr * 10; ++i)
+            hits.push_back ({ i * stepSamples, 1.0f });
+        const auto t0 = std::chrono::steady_clock::now();
+        renderHits (s, hits, (int) sr * 10);
+        const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        std::printf ("  /kick : 10 s de doubles croches en %.0f ms (%.2f %% d'un cœur)\n", seconds * 1000.0, seconds * 10.0);
+        CHECK (seconds < 0.5);
+    }
+}
+
+void testPattern()
+{
+    cmdr::StepPattern p;
+    CHECK (p.parse ("x...X... x.x.| ..x.") == 16);
+    CHECK (p.toString (16) == "x...X...x.x...x.");
+    CHECK (p.toString (32) == "x...X...x.x...x.x...X...x.x...x.");
+    CHECK (p.parse ("xyz") == 0);
+    CHECK (p.toString (4) == "x...");
+    p.fourOnTheFloor();
+    CHECK (p.toString (16) == "X...x...x...x...");
+    p.randomise (42);
+    CHECK (p.get (0) != cmdr::StepPattern::off || p.get (4) != cmdr::StepPattern::off);
+    p.clear();
+    CHECK (p.toString (8) == "........");
+
+    MapStore store;
+    cmdr::Engine e (store);
+    CHECK (e.kickPattern.toString (16) == "X...x...x...x...");
+
+    e.execute ("/kick seq x.x.X.x.");
+    CHECK (e.kickPattern.toString (8) == "x.x.X.x.");
+    CHECK_NEAR (store.values["kick.steps"], 0.0f);   // 8 pas
+    e.execute ("/kick steps 32");
+    CHECK_NEAR (store.values["kick.steps"], 2.0f);
+    e.execute ("/kick step 2 X");
+    CHECK (e.kickPattern.get (1) == cmdr::StepPattern::accent);
+    e.execute ("/kick step 2");
+    CHECK (e.kickPattern.get (1) == cmdr::StepPattern::off);
+    e.execute ("/kick step 99");
+    CHECK (contains (lastMessage (e), "step"));
+    e.execute ("/kick seq nimporte");
+    CHECK (contains (lastMessage (e), "Pattern"));
+    e.execute ("/kick seq 4");
+    CHECK (e.kickPattern.toString (16) == "X...x...x...x...");
+    e.execute ("/kick seq clear");
+    CHECK (e.kickPattern.toString (16) == "................");
+
+    // Clic sur un pas : silence -> joué -> accent -> silence.
+    e.toggleStep ("kick.step.3");
+    CHECK (e.kickPattern.get (3) == cmdr::StepPattern::on);
+    e.toggleStep ("kick.step.3");
+    CHECK (e.kickPattern.get (3) == cmdr::StepPattern::accent);
+    CHECK (e.commandFor ("kick.step.3") == "/kick step 4 X");
+    e.toggleStep ("kick.step.3");
+    CHECK (e.kickPattern.get (3) == cmdr::StepPattern::off);
+
+    // Le panneau : 12 potards + 32 pas cliquables, tout tient sur l'écran.
+    e.execute ("/kick");
+    cmdr::HostInfo host;
+    host.kickStep = 5;
+    const auto screen = e.render (host, {}, {}, 0.0);
+    CHECK (screen.hotspots.size() == 12 + 32);
+    bool playhead = false;
+    for (const auto& line : screen.lines)
+    {
+        CHECK (cmdr::text::displayLength (line) == cmdr::Screen::innerWidth + 2);
+        if (line.find ("< >") != std::string::npos)
+            playhead = true;
+    }
+    CHECK (playhead);
+
+    // 64 pas : 4 lignes de grille, toujours sans débordement.
+    e.execute ("/kick steps 64");
+    const auto big = e.render (host, {}, {}, 0.0);
+    CHECK (big.hotspots.size() == 12 + 64);
+    for (const auto& line : big.lines)
+        CHECK (line.find ("more line") == std::string::npos);
+
+    // Complétion.
+    const auto c = e.complete ("/kick se");
+    CHECK (std::find (c.begin(), c.end(), "/kick seq") != c.end());
+}
 } // namespace
 
 int main()
@@ -428,6 +607,8 @@ int main()
         { "écran", testScreen },
         { "sherm (son)", testSherm },
         { "sherm (commandes)", testShermCommands },
+        { "kick (son)", testKick },
+        { "kick (séquenceur)", testPattern },
     };
 
     for (const auto& [name, fn] : suites)
