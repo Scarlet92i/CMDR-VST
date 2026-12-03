@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Configuration
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMDR_BUILD_TESTS=OFF
+        run: cmake -S . -B build -A x64 -DCMDR_BUILD_TESTS=OFF
       - name: Compilation
         run: cmake --build build --config Release --target CMDR_VST3 CMDR_Standalone --parallel
       - name: Préparation du paquet
