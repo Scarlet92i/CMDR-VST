@@ -134,8 +134,24 @@ void testCommands()
     e.execute ("ls -a");
     CHECK (contains (lastMessage (e), ".tone.mod"));
 
+    // Sans « / », un module ou une commande marchent quand même.
     e.execute ("tone");
-    CHECK (contains (lastMessage (e), "/tone"));
+    CHECK (e.currentView() == "/tone");
+    e.execute ("kick drive 80");
+    CHECK_NEAR (store.values["kick.drive"], 80.0f);
+    e.execute ("home");
+    CHECK (e.currentView() == "home");
+
+    // Avec « / » ajouté d'office par l'invite, les commandes Linux marchent aussi.
+    e.execute ("/whoami");
+    CHECK (lastMessage (e) == "raver");
+
+    // /stop met en pause, /play relance.
+    e.execute ("/stop");
+    CHECK (e.paused.load());
+    CHECK (contains (e.render ({}, {}, {}, 0.0).lines[1], "PAUSE"));
+    e.execute ("play");
+    CHECK (! e.paused.load());
 
     e.execute ("/tone level");
     CHECK (contains (lastMessage (e), "-6.0 dB"));

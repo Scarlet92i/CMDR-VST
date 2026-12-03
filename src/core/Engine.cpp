@@ -18,7 +18,7 @@ const char* const versionString = CMDR_VERSION;
 namespace
 {
     const std::vector<std::string> builtinCommands {
-        "/help", "/home", "/undo", "/redo", "/reset", "/theme", "/zoom", "/name", "/art", "/clear",
+        "/help", "/home", "/undo", "/redo", "/reset", "/theme", "/zoom", "/name", "/art", "/clear", "/stop", "/play",
     };
 
     const std::vector<std::string> linuxCommands {
@@ -233,6 +233,15 @@ void Engine::executeOne (const std::string& command, std::vector<Change>& change
         if (runBuiltin (tokens, changes))
             return;
 
+        // L'invite met un « / » d'office : « /ls » lance aussi la commande Linux.
+        if (std::find (linuxCommands.begin(), linuxCommands.end(), head.substr (1)) != linuxCommands.end())
+        {
+            auto plain = tokens;
+            plain[0] = plain[0].substr (1);
+            runLinuxCommand (plain);
+            return;
+        }
+
         unknown (tokens[0]);
         return;
     }
@@ -243,10 +252,11 @@ void Engine::executeOne (const std::string& command, std::vector<Change>& change
         return;
     }
 
-    // Un nom de module sans '/' : on aide gentiment.
-    if (findModule (head) != nullptr)
+    // Un module ou une commande tapés sans « / » marchent aussi (« kick drive 80 »).
+    if (findModule (head) != nullptr
+        || std::find (builtinCommands.begin(), builtinCommands.end(), "/" + head) != builtinCommands.end())
     {
-        say ("Commands start with /: try /" + head + ".");
+        executeOne ("/" + command, changes);
         return;
     }
 
@@ -524,10 +534,25 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             text::padRight ("  /name NAME", 22) + "name of this instance",
             text::padRight ("  /art [name]", 22) + "show an ASCII drawing",
             text::padRight ("  /home  (Esc)", 22) + "home screen",
+            text::padRight ("  /stop  /play", 22) + "pause CMDR, then resume",
             "",
             "Tab completes, Up recalls, ';' chains several commands.",
         });
         showText (lines);
+        return true;
+    }
+
+    if (head == "/stop" || head == "/pause")
+    {
+        paused.store (true);
+        say ("Paused: CMDR stays silent while Ableton plays. Type /play to resume.");
+        return true;
+    }
+
+    if (head == "/play")
+    {
+        paused.store (false);
+        say ("Playing again.");
         return true;
     }
 
@@ -1019,7 +1044,7 @@ Screen Engine::render (const HostInfo& host, const MeterState& meter, const std:
     char right[96];
     std::snprintf (right, sizeof (right), "%s   %s   CPU %2d%% ",
                    host.bpm > 0.0 ? (formatPlain ((float) host.bpm) + " BPM").c_str() : "--- BPM",
-                   host.playing ? "▶ PLAY" : "■ STOP",
+                   (host.paused || paused.load()) ? "‖ PAUSE" : (host.playing ? "▶ PLAY" : "■ STOP"),
                    (int) std::lround (host.cpuPercent));
     const int gap = Screen::innerWidth - text::displayLength (left) - text::displayLength (right);
     out.push_back ("║" + left + std::string ((size_t) std::max (1, gap), ' ') + right + "║");

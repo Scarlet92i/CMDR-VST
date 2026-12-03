@@ -8,6 +8,7 @@
 #include "Params.h"
 #include "Pattern.h"
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <optional>
@@ -23,6 +24,7 @@ struct HostInfo
     bool playing = false;
     float cpuPercent = 0.0f;
     int kickStep = -1;    // pas joué par le séquenceur de /kick, -1 = arrêté
+    bool paused = false;  // CMDR en pause (/stop)
 };
 
 // Niveaux pour le vumètre, en dB.
@@ -89,6 +91,9 @@ public:
     // Dessins ASCII : le plugin fournit les fichiers (intégrés ou du dossier perso).
     std::function<std::optional<std::string> (const std::string& name)> artLookup;
     std::function<std::vector<std::string>()> artNames;
+
+    // /stop met CMDR en pause (plus de nouveaux sons, Ableton continue), /play relance.
+    std::atomic<bool> paused { false };
 
     // Motifs des séquenceurs (lus par le traitement du son).
     StepPattern kickPattern;

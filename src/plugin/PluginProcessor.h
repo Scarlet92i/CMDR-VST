@@ -87,6 +87,7 @@ private:
     dsp::Sherm sherm;
     std::vector<float> scratch;
     float limiterEnvelope = 0.0f;
+    float pauseGain = 1.0f;
     float limiterRelease = 0.999f;
 
     juce::AudioProcessLoadMeasurer loadMeasurer;
