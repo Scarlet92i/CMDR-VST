@@ -1,0 +1,61 @@
+name: Compilation
+
+# On every push and PR: automated tests, then the Windows plugin build.
+# The .vst3 can be downloaded from the Actions tab ("Artifacts" section).
+# On a vX.Y.Z tag, a GitHub Release is created with the .vst3 attached.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tests:
+    name: Tests automatiques
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuration
+        run: cmake -S . -B build -DCMDR_BUILD_PLUGIN=OFF -DCMAKE_BUILD_TYPE=Release
+      - name: Compilation
+        run: cmake --build build -j
+      - name: Tests
+        run: ctest --test-dir build --output-on-failure
+
+  windows:
+    name: Plugin Windows (VST3)
+    runs-on: windows-latest
+    needs: tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuration
+        run: cmake -S . -B build -A x64 -DCMDR_BUILD_TESTS=OFF
+      - name: Compilation
+        run: cmake --build build --config Release --target CMDR_VST3 CMDR_Standalone --parallel
+      - name: Préparation du paquet
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item -Recurse build/CMDR_artefacts/Release/VST3/CMDR.vst3 package/
+          Copy-Item build/CMDR_artefacts/Release/Standalone/CMDR.exe package/
+          Copy-Item INSTALLATION.txt package/
+      - name: Envoi du paquet
+        uses: actions/upload-artifact@v4
+        with:
+          name: CMDR-windows-${{ github.sha }}
+          path: package/
+      - name: Release (sur un tag uniquement)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: Compress-Archive -Path package/* -DestinationPath CMDR-${{ github.ref_name }}-windows.zip
+      - name: Publication de la Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: CMDR-${{ github.ref_name }}-windows.zip
+          body_path: CHANGELOG.md

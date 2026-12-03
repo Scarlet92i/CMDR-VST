@@ -1,0 +1,882 @@
+#include "Engine.h"
+#include "Text.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cctype>
+#include <cstdlib>
+
+#ifndef CMDR_VERSION
+ #define CMDR_VERSION "0.0.0"
+#endif
+
+namespace cmdr
+{
+const char* const versionString = CMDR_VERSION;
+
+namespace
+{
+    const std::vector<std::string> builtinCommands {
+        "/help", "/home", "/undo", "/redo", "/reset", "/theme", "/zoom", "/name", "/art", "/clear",
+    };
+
+    const std::vector<std::string> linuxCommands {
+        "ls", "whoami", "uptime", "clear", "exit", "help", "cd", "sudo", "pwd",
+    };
+
+    std::string formatPlain (float v)
+    {
+        char buf[32];
+        if (std::fabs (v - std::round (v)) < 0.05f)
+            std::snprintf (buf, sizeof (buf), "%d", (int) std::lround (v));
+        else
+            std::snprintf (buf, sizeof (buf), "%.1f", (double) v);
+        return buf;
+    }
+
+    std::string unitSuffix (Unit u)
+    {
+        switch (u)
+        {
+            case Unit::percent: return "%";
+            case Unit::hertz: return "hz";
+            case Unit::milliseconds: return "ms";
+            case Unit::decibels: return "db";
+            case Unit::semitones: return "st";
+            case Unit::choice:
+            case Unit::none: break;
+        }
+        return {};
+    }
+
+    std::string boxLine (const std::string& content)
+    {
+        return "║" + text::padRight (content, Screen::innerWidth) + "║";
+    }
+
+    std::string rule (const char* left, const char* fill, const char* right)
+    {
+        return std::string (left) + text::repeat (fill, Screen::innerWidth) + right;
+    }
+
+    // Coupe une ligne UTF-8 à `width` caractères affichés.
+    std::string clip (const std::string& utf8, int width)
+    {
+        std::string out;
+        int count = 0;
+        for (size_t i = 0; i < utf8.size(); ++i)
+        {
+            const auto c = (unsigned char) utf8[i];
+            if ((c & 0xC0) != 0x80)
+            {
+                if (count == width)
+                    break;
+                ++count;
+            }
+            out += utf8[i];
+        }
+        return out;
+    }
+} // namespace
+
+std::string renderMeterBar (float rmsDb, float peakHoldDb)
+{
+    constexpr int cells = 30;
+    const int filled = std::clamp ((int) std::floor ((rmsDb + 60.0f) / 2.0f + 0.5f), 0, cells);
+    const int hold = peakHoldDb > -60.0f ? std::clamp ((int) std::ceil ((peakHoldDb + 60.0f) / 2.0f) - 1, 0, cells - 1) : -1;
+
+    std::string bar = "▕";
+    for (int i = 0; i < cells; ++i)
+    {
+        if (i == hold && i >= filled)
+            bar += "│";
+        else if (i < filled)
+            bar += i < 24 ? "█" : (i < 27 ? "▓" : "▒");
+        else
+            bar += "░";
+    }
+    bar += "▏";
+    return bar;
+}
+
+std::string renderKnob (float normalised)
+{
+    static const char* const states[] = { "(/o )", "(-o )", "(\\o )", "( | )", "( o/)", "( o-)", "( o\\)" };
+    const int index = std::clamp ((int) std::lround (normalised * 6.0f), 0, 6);
+    return states[index];
+}
+
+std::vector<std::vector<std::string>> splitArtFrames (const std::string& art)
+{
+    std::vector<std::vector<std::string>> frames (1);
+    for (const auto& line : text::splitLines (art))
+    {
+        if (text::trim (line) == "---")
+        {
+            frames.emplace_back();
+            continue;
+        }
+        frames.back().push_back (line);
+    }
+    frames.erase (std::remove_if (frames.begin(), frames.end(), [] (const auto& f) { return f.empty(); }), frames.end());
+    return frames;
+}
+
+Engine::Engine (ParamStore& s) : store (s) {}
+
+std::string Engine::currentView() const
+{
+    switch (view)
+    {
+        case View::home: return "home";
+        case View::module: return "/" + viewModule;
+        case View::text: return "text";
+        case View::art: return "art:" + artName;
+    }
+    return "home";
+}
+
+void Engine::say (const std::string& line)
+{
+    messageLines.push_back (line);
+}
+
+void Engine::showText (std::vector<std::string> lines)
+{
+    textLines = std::move (lines);
+    view = View::text;
+}
+
+void Engine::goHome()
+{
+    view = View::home;
+    messageLines.clear();
+}
+
+std::vector<std::string> Engine::commandWords() const
+{
+    std::vector<std::string> words = builtinCommands;
+    for (const auto& m : allModules())
+        words.push_back ("/" + m.name);
+    for (const auto& c : linuxCommands)
+        words.push_back (c);
+    return words;
+}
+
+void Engine::unknown (const std::string& word)
+{
+    std::string best;
+    int bestDistance = 3;
+    for (const auto& candidate : commandWords())
+    {
+        const int d = text::editDistance (text::lower (word), candidate);
+        if (d < bestDistance)
+        {
+            bestDistance = d;
+            best = candidate;
+        }
+    }
+
+    if (best.empty())
+        say ("Unknown command: " + word + ". Type /help for the list.");
+    else
+        say ("Unknown command: " + word + ". Did you mean " + best + "?");
+}
+
+void Engine::execute (const std::string& line)
+{
+    messageLines.clear();
+
+    std::vector<Change> changes;
+    for (const auto& command : text::splitCommands (line))
+        executeOne (command, changes);
+
+    if (! changes.empty())
+    {
+        undoStack.push_back (changes);
+        redoStack.clear();
+        if (undoStack.size() > 200)
+            undoStack.erase (undoStack.begin());
+    }
+}
+
+void Engine::executeOne (const std::string& command, std::vector<Change>& changes)
+{
+    const auto tokens = text::tokenize (command);
+    if (tokens.empty())
+        return;
+
+    const auto head = text::lower (tokens[0]);
+
+    if (head[0] == '/')
+    {
+        if (const auto* module = findModule (head.substr (1)))
+        {
+            runModuleCommand (*module, tokens, changes);
+            return;
+        }
+
+        if (runBuiltin (tokens, changes))
+            return;
+
+        unknown (tokens[0]);
+        return;
+    }
+
+    if (std::find (linuxCommands.begin(), linuxCommands.end(), head) != linuxCommands.end())
+    {
+        runLinuxCommand (tokens);
+        return;
+    }
+
+    // Un nom de module sans '/' : on aide gentiment.
+    if (findModule (head) != nullptr)
+    {
+        say ("Commands start with /: try /" + head + ".");
+        return;
+    }
+
+    unknown (tokens[0]);
+}
+
+void Engine::setValue (const ParamSpec& spec, float value, std::vector<Change>& changes)
+{
+    const float before = store.get (spec.id);
+    value = spec.clamp (value);
+    store.set (spec.id, value);
+    changes.push_back ({ spec.id, before, value });
+}
+
+void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::string>& tokens, std::vector<Change>& changes)
+{
+    if (tokens.size() == 1)
+    {
+        view = View::module;
+        viewModule = module.name;
+        return;
+    }
+
+    auto key = text::lower (tokens[1]);
+    size_t valueIndex = 2;
+
+    if (key == "help")
+    {
+        executeOne ("/help " + module.name, changes);
+        return;
+    }
+
+    if (key == "reset")
+    {
+        for (const auto& p : module.params)
+            setValue (p, p.def, changes);
+        say ("/" + module.name + " reset to defaults.");
+        return;
+    }
+
+    const ParamSpec* spec = module.find (key);
+
+    // "/sherm reso 2 90" : le numéro colle au nom du réglage (reso2).
+    if (spec == nullptr && tokens.size() >= 3)
+    {
+        if (const auto* joined = module.find (key + text::lower (tokens[2])))
+        {
+            spec = joined;
+            key += text::lower (tokens[2]);
+            valueIndex = 3;
+        }
+    }
+
+    if (spec == nullptr)
+    {
+        std::string best;
+        int bestDistance = 3;
+        for (const auto& p : module.params)
+        {
+            const int d = text::editDistance (key, p.key);
+            if (d < bestDistance)
+            {
+                bestDistance = d;
+                best = p.key;
+            }
+        }
+
+        if (best.empty())
+            say ("/" + module.name + " has no setting '" + key + "'. Type /help " + module.name + ".");
+        else
+            say ("/" + module.name + " has no setting '" + key + "'. Did you mean " + best + "?");
+        return;
+    }
+
+    if (tokens.size() <= valueIndex)
+    {
+        say ("/" + module.name + " " + spec->key + " = " + formatValue (*spec, store.get (spec->id)) + "   (" + spec->help + ")");
+        return;
+    }
+
+    const auto parsed = parseValue (*spec, tokens[valueIndex], store.get (spec->id));
+    if (! parsed.ok)
+    {
+        say ("/" + module.name + " " + spec->key + " : " + parsed.error + ".");
+        return;
+    }
+
+    setValue (*spec, parsed.value, changes);
+    say ("/" + module.name + " " + spec->key + " → " + formatValue (*spec, parsed.value));
+
+    if (view != View::module || viewModule != module.name)
+    {
+        view = View::module;
+        viewModule = module.name;
+    }
+}
+
+bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Change>& changes)
+{
+    const auto head = text::lower (tokens[0]);
+    const auto arg = tokens.size() > 1 ? text::lower (tokens[1]) : std::string();
+
+    if (head == "/help")
+    {
+        if (! arg.empty())
+        {
+            const auto* module = findModule (text::startsWith (arg, "/") ? arg.substr (1) : arg);
+            if (module == nullptr)
+            {
+                say ("No help for '" + arg + "'.");
+                return true;
+            }
+
+            std::vector<std::string> lines { "/" + module->name + " — " + module->title, module->help, "" };
+            for (const auto& p : module->params)
+            {
+                std::string range;
+                if (p.isChoice())
+                {
+                    for (const auto& c : p.choices)
+                        range += (range.empty() ? "" : "|") + c;
+                }
+                else
+                {
+                    range = formatValue (p, p.min) + " … " + formatValue (p, p.max);
+                }
+                lines.push_back (text::padRight ("  " + p.key, 12) + text::padRight (range, 24) + p.help);
+            }
+            lines.push_back ("");
+            lines.push_back ("Example: /" + module->name + " " + module->params.front().key + " "
+                             + (module->params.front().isChoice() ? module->params.front().choices.back()
+                                                                   : formatPlain (module->params.front().def) + unitSuffix (module->params.front().unit)));
+            showText (lines);
+            return true;
+        }
+
+        std::vector<std::string> lines {
+            "COMMANDS",
+            "",
+        };
+        for (const auto& m : allModules())
+            lines.push_back (text::padRight ("  /" + m.name, 22) + m.help);
+        lines.insert (lines.end(), {
+            text::padRight ("  /module key value", 22) + "set directly, e.g. /tone level -6db",
+            text::padRight ("  /help module", 22) + "settings of a module",
+            text::padRight ("  /undo  /redo", 22) + "undo or redo",
+            text::padRight ("  /theme green|amber", 22) + "screen colour",
+            text::padRight ("  /zoom 100…200", 22) + "interface size",
+            text::padRight ("  /name NAME", 22) + "name of this instance",
+            text::padRight ("  /art [name]", 22) + "show an ASCII drawing",
+            text::padRight ("  /home  (Esc)", 22) + "home screen",
+            "",
+            "Tab completes, Up recalls, ';' chains several commands.",
+        });
+        showText (lines);
+        return true;
+    }
+
+    if (head == "/home")
+    {
+        goHome();
+        return true;
+    }
+
+    if (head == "/clear")
+    {
+        messageLines.clear();
+        if (view == View::text)
+            view = View::home;
+        return true;
+    }
+
+    if (head == "/undo" || head == "/redo")
+    {
+        auto& from = head == "/undo" ? undoStack : redoStack;
+        auto& to = head == "/undo" ? redoStack : undoStack;
+        if (from.empty())
+        {
+            say (head == "/undo" ? "Nothing to undo." : "Nothing to redo.");
+            return true;
+        }
+
+        auto group = from.back();
+        from.pop_back();
+
+        if (head == "/undo")
+            for (auto it = group.rbegin(); it != group.rend(); ++it)
+                store.set (it->id, it->before);
+        else
+            for (const auto& c : group)
+                store.set (c.id, c.after);
+
+        to.push_back (group);
+        say (head == "/undo" ? "Undone (" + std::to_string (group.size()) + " setting(s))." : "Redone.");
+        return true;
+    }
+
+    if (head == "/reset")
+    {
+        if (arg.empty())
+        {
+            for (const auto& m : allModules())
+                for (const auto& p : m.params)
+                    setValue (p, p.def, changes);
+            say ("All settings are back to their defaults.");
+            return true;
+        }
+        if (const auto* module = findModule (text::startsWith (arg, "/") ? arg.substr (1) : arg))
+        {
+            for (const auto& p : module->params)
+                setValue (p, p.def, changes);
+            say ("/" + module->name + " reset to defaults.");
+            return true;
+        }
+        say ("Unknown module: " + arg + ".");
+        return true;
+    }
+
+    if (head == "/theme")
+    {
+        if (arg == "green" || arg == "amber")
+        {
+            settings.theme = arg;
+            say ("Theme " + arg + ".");
+        }
+        else
+        {
+            say ("Themes: green, amber.");
+        }
+        return true;
+    }
+
+    if (head == "/zoom")
+    {
+        const int z = std::atoi (arg.c_str());
+        if (z >= 100 && z <= 200)
+        {
+            settings.zoom = z;
+            say ("Zoom " + std::to_string (z) + " %.");
+        }
+        else
+        {
+            say ("Zoom between 100 and 200, e.g. /zoom 150.");
+        }
+        return true;
+    }
+
+    if (head == "/name")
+    {
+        if (tokens.size() < 2)
+        {
+            say ("This instance is called " + settings.name + ".");
+            return true;
+        }
+        std::string name = tokens[1];
+        std::transform (name.begin(), name.end(), name.begin(), [] (unsigned char c) { return (char) std::toupper (c); });
+        settings.name = name.substr (0, 16);
+        say ("Instance renamed " + settings.name + ".");
+        return true;
+    }
+
+    if (head == "/art")
+    {
+        if (arg.empty())
+        {
+            std::string list;
+            if (artNames)
+                for (const auto& n : artNames())
+                    list += (list.empty() ? "" : "  ") + n;
+            say (list.empty() ? "No drawings found." : "Drawings: " + list);
+            return true;
+        }
+
+        if (! artLookup || ! artLookup (arg).has_value())
+        {
+            say ("No drawing '" + arg + "'. Type /art for the list.");
+            return true;
+        }
+
+        artName = arg;
+        view = View::art;
+        return true;
+    }
+
+    return false;
+}
+
+void Engine::runLinuxCommand (const std::vector<std::string>& tokens)
+{
+    const auto head = text::lower (tokens[0]);
+
+    if (head == "ls")
+    {
+        std::string line;
+        for (const auto& m : allModules())
+            line += m.name + ".mod  ";
+        say (line);
+    }
+    else if (head == "whoami")
+    {
+        say ("raver");
+    }
+    else if (head == "pwd")
+    {
+        say ("/rave/" + text::lower (settings.name));
+    }
+    else if (head == "uptime")
+    {
+        const auto minutes = std::chrono::duration_cast<std::chrono::minutes> (std::chrono::steady_clock::now() - startTime).count();
+        say ("Raving for " + std::to_string (minutes / 60) + "h" + (minutes % 60 < 10 ? "0" : "") + std::to_string (minutes % 60)
+             + ", load average: 180 BPM");
+    }
+    else if (head == "clear")
+    {
+        messageLines.clear();
+        if (view == View::text)
+            view = View::home;
+    }
+    else if (head == "exit")
+    {
+        say ("Nobody leaves the rave before sunrise.");
+    }
+    else if (head == "help")
+    {
+        std::vector<Change> none;
+        executeOne ("/help", none);
+    }
+    else if (head == "cd")
+    {
+        if (tokens.size() < 2 || tokens[1] == "~" || tokens[1] == "/" || tokens[1] == "..")
+        {
+            goHome();
+        }
+        else if (const auto* m = findModule (text::lower (tokens[1])))
+        {
+            view = View::module;
+            viewModule = m->name;
+        }
+        else
+        {
+            say ("cd: " + tokens[1] + ": no such module");
+        }
+    }
+    else if (head == "sudo")
+    {
+        std::string rest;
+        for (size_t i = 1; i < tokens.size(); ++i)
+            rest += (i > 1 ? " " : "") + tokens[i];
+
+        if (rest == "rm -rf /" || rest == "rm -rf /*")
+            showText ({ "rm: removing /rave/kick …", "rm: removing /rave/bass …", "rm: removing /rave/sound-system …",
+                        "", "Cannot remove the tekno." });
+        else
+            say ("You are already root here.");
+    }
+}
+
+std::vector<std::string> Engine::complete (const std::string& line) const
+{
+    std::vector<std::string> results;
+    const bool endsWithSpace = ! line.empty() && line.back() == ' ';
+
+    // On ne complète que la dernière commande d'une chaîne "a; b".
+    const auto lastSep = line.rfind (';');
+    const std::string prefixPart = lastSep == std::string::npos ? std::string() : line.substr (0, lastSep + 1) + " ";
+    const std::string current = lastSep == std::string::npos ? line : text::trim (line.substr (lastSep + 1)) + (endsWithSpace ? " " : "");
+
+    auto tokens = text::tokenize (current);
+    if (endsWithSpace || tokens.empty())
+        tokens.emplace_back();
+
+    const auto& partial = tokens.back();
+    std::string before;
+    for (size_t i = 0; i + 1 < tokens.size(); ++i)
+        before += tokens[i] + " ";
+
+    std::vector<std::string> candidates;
+
+    if (tokens.size() == 1)
+    {
+        candidates = commandWords();
+    }
+    else if (const auto* module = findModule (text::lower (tokens[0]).substr (tokens[0].empty() ? 0 : 1)); module != nullptr && text::startsWith (tokens[0], "/"))
+    {
+        if (tokens.size() == 2)
+        {
+            for (const auto& p : module->params)
+                candidates.push_back (p.key);
+            candidates.push_back ("reset");
+            candidates.push_back ("help");
+        }
+        else if (tokens.size() == 3)
+        {
+            if (const auto* spec = module->find (text::lower (tokens[1])); spec != nullptr && spec->isChoice())
+                candidates = spec->choices;
+        }
+    }
+    else if (text::lower (tokens[0]) == "/help" || text::lower (tokens[0]) == "/reset" || text::lower (tokens[0]) == "cd")
+    {
+        for (const auto& m : allModules())
+            candidates.push_back (m.name);
+    }
+    else if (text::lower (tokens[0]) == "/theme")
+    {
+        candidates = { "green", "amber" };
+    }
+    else if (text::lower (tokens[0]) == "/art" && artNames)
+    {
+        candidates = artNames();
+    }
+
+    for (const auto& c : candidates)
+        if (text::startsWith (c, text::lower (partial)))
+            results.push_back (prefixPart + before + c + (tokens.size() == 1 && c[0] == '/' ? " " : ""));
+
+    std::sort (results.begin(), results.end());
+    results.erase (std::unique (results.begin(), results.end()), results.end());
+    return results;
+}
+
+void Engine::beginEdit (const std::string& paramId)
+{
+    pendingEdit = Change { paramId, store.get (paramId), store.get (paramId) };
+}
+
+void Engine::setFromUi (const std::string& paramId, float value)
+{
+    if (const auto* spec = findParam (paramId))
+    {
+        store.set (paramId, spec->clamp (value));
+        messageLines = { commandFor (paramId) };
+    }
+}
+
+void Engine::endEdit (const std::string& paramId)
+{
+    if (! pendingEdit.has_value() || pendingEdit->id != paramId)
+        return;
+
+    pendingEdit->after = store.get (paramId);
+    if (pendingEdit->after != pendingEdit->before)
+    {
+        undoStack.push_back ({ *pendingEdit });
+        redoStack.clear();
+    }
+    pendingEdit.reset();
+}
+
+void Engine::resetToDefault (const std::string& paramId)
+{
+    if (const auto* spec = findParam (paramId))
+    {
+        std::vector<Change> changes;
+        setValue (*spec, spec->def, changes);
+        undoStack.push_back (changes);
+        redoStack.clear();
+        messageLines = { commandFor (paramId) };
+    }
+}
+
+std::string Engine::commandFor (const std::string& paramId) const
+{
+    const auto* spec = findParam (paramId);
+    if (spec == nullptr)
+        return {};
+
+    const auto module = paramId.substr (0, paramId.find ('.'));
+    const float v = store.get (paramId);
+    const std::string value = spec->isChoice() ? formatValue (*spec, v) : formatPlain (v) + unitSuffix (spec->unit);
+    return "/" + module + " " + spec->key + " " + value;
+}
+
+std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int firstRow, int rows, double timeMs) const
+{
+    std::vector<std::string> body;
+
+    switch (view)
+    {
+        case View::home:
+        {
+            if (artLookup)
+            {
+                if (const auto logo = artLookup ("logo"))
+                {
+                    const auto frames = splitArtFrames (*logo);
+                    if (! frames.empty() && (int) frames.front().size() <= 7)
+                        for (const auto& l : frames.front())
+                            body.push_back (" " + l);
+                    body.emplace_back();
+                }
+            }
+
+            body.push_back (" MODULE   DESCRIPTION");
+            for (const auto& m : allModules())
+                body.push_back (" " + text::padRight ("/" + m.name, 9) + m.help);
+            body.emplace_back();
+            body.push_back (" Type /tone to open a module, /help for all commands.");
+            break;
+        }
+
+        case View::module:
+        {
+            const auto* module = findModule (viewModule);
+            if (module == nullptr)
+                break;
+
+            body.push_back (" /" + module->name + " — " + module->title);
+            body.emplace_back();
+
+            constexpr int columnWidth = 14;
+            constexpr int perRow = 5;
+            for (size_t start = 0; start < module->params.size(); start += perRow)
+            {
+                std::string labels = " ", knobs = " ", values = " ";
+                const int knobRow = firstRow + (int) body.size() + 1;
+
+                for (size_t i = start; i < std::min (module->params.size(), start + perRow); ++i)
+                {
+                    const auto& p = module->params[i];
+                    const float v = store.get (p.id);
+                    const int col = 1 + 1 + (int) (i - start) * columnWidth; // bordure + marge
+
+                    labels += text::centre (p.label, columnWidth);
+                    knobs += text::centre (p.isChoice() ? "[ " + formatValue (p, v) + " ]" : renderKnob (p.toNormalised (v)), columnWidth);
+                    values += text::centre (p.isChoice() ? std::string() : formatValue (p, v), columnWidth);
+
+                    hotspots.push_back ({ knobRow - 1, col, columnWidth, 3, p.id });
+                }
+
+                body.push_back (labels);
+                body.push_back (knobs);
+                body.push_back (values);
+                body.emplace_back();
+            }
+
+            body.push_back (" Drag a knob with the mouse, double-click = default value.");
+            break;
+        }
+
+        case View::text:
+        {
+            for (const auto& l : textLines)
+                body.push_back (" " + l);
+            break;
+        }
+
+        case View::art:
+        {
+            if (artLookup)
+            {
+                if (const auto art = artLookup (artName))
+                {
+                    const auto frames = splitArtFrames (*art);
+                    if (! frames.empty())
+                    {
+                        const auto& frame = frames[(size_t) ((long long) (timeMs / 150.0) % (long long) frames.size())];
+                        for (const auto& l : frame)
+                            body.push_back (" " + l);
+                    }
+                }
+            }
+            break;
+        }
+    }
+
+    if ((int) body.size() > rows)
+    {
+        const int hidden = (int) body.size() - rows + 1;
+        body.resize ((size_t) (rows - 1));
+        body.push_back (" … " + std::to_string (hidden) + " more line(s)");
+    }
+
+    while ((int) body.size() < rows)
+        body.emplace_back();
+
+    for (auto& l : body)
+        l = clip (l, Screen::innerWidth);
+
+    return body;
+}
+
+Screen Engine::render (const HostInfo& host, const MeterState& meter, const std::string& hoverParamId, double timeMs) const
+{
+    Screen screen;
+    auto& out = screen.lines;
+
+    out.push_back (rule ("╔", "═", "╗"));
+
+    std::string left = " CMDR v" + std::string (versionString) + " · " + settings.name;
+    char right[96];
+    std::snprintf (right, sizeof (right), "%s   %s   CPU %2d%% ",
+                   host.bpm > 0.0 ? (formatPlain ((float) host.bpm) + " BPM").c_str() : "--- BPM",
+                   host.playing ? "▶ PLAY" : "■ STOP",
+                   (int) std::lround (host.cpuPercent));
+    const int gap = Screen::innerWidth - text::displayLength (left) - text::displayLength (right);
+    out.push_back ("║" + left + std::string ((size_t) std::max (1, gap), ' ') + right + "║");
+    out.push_back (rule ("╠", "═", "╣"));
+
+    constexpr int bodyRows = 15;
+    std::vector<Hotspot> hotspots;
+    for (const auto& l : renderBody (hotspots, (int) out.size(), bodyRows, timeMs))
+        out.push_back (boxLine (l));
+    screen.hotspots = hotspots;
+
+    out.push_back (rule ("╟", "─", "╢"));
+
+    // Deux lignes de messages : le retour de la dernière commande, ou au
+    // survol d'un potard, la commande qui fait la même chose.
+    std::vector<std::string> status = messageLines;
+    if (! hoverParamId.empty())
+        status = { "↳ " + commandFor (hoverParamId) };
+    if (status.size() > 2)
+        status.erase (status.begin(), status.end() - 2);
+    while (status.size() < 2)
+        status.emplace_back();
+    for (const auto& s : status)
+        out.push_back (boxLine (clip (" " + s, Screen::innerWidth)));
+
+    out.push_back (rule ("╟", "─", "╢"));
+
+    auto dbText = [] (float db)
+    {
+        char buf[16];
+        if (db <= -99.0f)
+            std::snprintf (buf, sizeof (buf), "  -∞ dB");
+        else
+            std::snprintf (buf, sizeof (buf), "%5.1f dB", (double) db);
+        return std::string (buf);
+    };
+
+    const float peak = std::max (meter.peakHoldDb[0], meter.peakHoldDb[1]);
+    out.push_back (boxLine (" OUT L " + renderMeterBar (meter.rmsDb[0], meter.peakHoldDb[0]) + " " + dbText (meter.rmsDb[0])
+                            + (meter.clip ? "   CLIP" : "")));
+    out.push_back (boxLine ("     R " + renderMeterBar (meter.rmsDb[1], meter.peakHoldDb[1]) + " " + dbText (meter.rmsDb[1])
+                            + "   peak " + (peak <= -99.0f ? std::string ("-∞") : formatPlain (peak))));
+    out.push_back (boxLine ("        -60   -48   -36   -24   -12    0 dB"));
+
+    out.push_back (rule ("╠", "═", "╣"));
+    screen.promptRow = (int) out.size();
+    screen.promptCol = 1 + 7; // "║ cmdr> "
+    out.push_back (boxLine (" cmdr> "));
+    out.push_back (rule ("╚", "═", "╝"));
+
+    return screen;
+}
+} // namespace cmdr

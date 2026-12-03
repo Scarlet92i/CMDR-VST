@@ -1,0 +1,139 @@
+// Moteur de commandes de CMDR.
+// Il comprend « /module réglage valeur », garde l'historique pour /undo,
+// et décrit l'écran ASCII à afficher. Il ne dépend pas de JUCE : la même
+// classe servira pour le plugin, l'appli autonome et la version en ligne
+// de commande.
+#pragma once
+
+#include "Params.h"
+
+#include <chrono>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace cmdr
+{
+// Ce que le DAW nous dit, pour l'en-tête.
+struct HostInfo
+{
+    double bpm = 0.0;     // 0 = inconnu
+    bool playing = false;
+    float cpuPercent = 0.0f;
+};
+
+// Niveaux pour le vumètre, en dB.
+struct MeterState
+{
+    float rmsDb[2] { -100.0f, -100.0f };
+    float peakHoldDb[2] { -100.0f, -100.0f };
+    bool clip = false;
+};
+
+// Zone cliquable de l'écran : un potard ou un sélecteur.
+struct Hotspot
+{
+    int row = 0;
+    int col = 0;
+    int width = 0;
+    int height = 1;
+    std::string paramId;
+};
+
+struct Screen
+{
+    static constexpr int innerWidth = 72;
+    std::vector<std::string> lines;  // UTF-8, une ligne = une rangée de caractères
+    std::vector<Hotspot> hotspots;
+    int promptRow = 0;               // ligne où se trouve l'invite
+    int promptCol = 0;               // colonne où commence la saisie
+};
+
+class Engine
+{
+public:
+    struct Settings
+    {
+        std::string theme = "green"; // "green" ou "amber"
+        int zoom = 100;              // 100 à 200 %
+        std::string name = "CMDR-1";
+    };
+
+    explicit Engine (ParamStore& store);
+
+    // Exécute une ligne tapée (plusieurs commandes possibles, séparées par ';').
+    void execute (const std::string& line);
+
+    // Propose les complétions pour la ligne en cours (touche Tab).
+    std::vector<std::string> complete (const std::string& line) const;
+
+    // Revient à l'écran d'accueil (touche Échap).
+    void goHome();
+
+    // Édition à la souris : début, valeur, fin (une entrée d'annulation par geste).
+    void beginEdit (const std::string& paramId);
+    void setFromUi (const std::string& paramId, float value);
+    void endEdit (const std::string& paramId);
+    void resetToDefault (const std::string& paramId);
+
+    // La commande équivalente à un réglage, affichée au survol d'un potard.
+    std::string commandFor (const std::string& paramId) const;
+
+    Screen render (const HostInfo& host, const MeterState& meter, const std::string& hoverParamId, double timeMs) const;
+
+    Settings settings;
+
+    // Dessins ASCII : le plugin fournit les fichiers (intégrés ou du dossier perso).
+    std::function<std::optional<std::string> (const std::string& name)> artLookup;
+    std::function<std::vector<std::string>()> artNames;
+
+    const std::vector<std::string>& messages() const { return messageLines; }
+    std::string currentView() const;
+
+private:
+    enum class View { home, module, text, art };
+
+    struct Change
+    {
+        std::string id;
+        float before = 0.0f;
+        float after = 0.0f;
+    };
+
+    void executeOne (const std::string& command, std::vector<Change>& changes);
+    void runModuleCommand (const ModuleSpec& module, const std::vector<std::string>& tokens, std::vector<Change>& changes);
+    void runLinuxCommand (const std::vector<std::string>& tokens);
+    bool runBuiltin (const std::vector<std::string>& tokens, std::vector<Change>& changes);
+    void setValue (const ParamSpec& spec, float value, std::vector<Change>& changes);
+    void showText (std::vector<std::string> lines);
+    void say (const std::string& line);
+    void unknown (const std::string& word);
+    std::vector<std::string> commandWords() const;
+
+    std::vector<std::string> renderBody (std::vector<Hotspot>& hotspots, int firstRow, int rows, double timeMs) const;
+
+    ParamStore& store;
+    View view = View::home;
+    std::string viewModule;
+    std::vector<std::string> textLines;
+    std::string artName;
+    std::vector<std::string> messageLines;
+
+    std::vector<std::vector<Change>> undoStack, redoStack;
+    std::optional<Change> pendingEdit;
+
+    std::chrono::steady_clock::time_point startTime = std::chrono::steady_clock::now();
+};
+
+// Barre de vumètre : 30 cases de 2 dB, de -60 à 0 dB.
+std::string renderMeterBar (float rmsDb, float peakHoldDb);
+
+// Potard ASCII, ex. "( o/)", selon la position 0..1.
+std::string renderKnob (float normalised);
+
+// Images d'un dessin ASCII (séparées par une ligne "---").
+std::vector<std::vector<std::string>> splitArtFrames (const std::string& art);
+
+extern const char* const versionString;
+} // namespace cmdr
