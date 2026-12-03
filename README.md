@@ -23,7 +23,7 @@ Tu tapes `/tone`, le panneau s'ouvre en ASCII art ; tu tapes `/tone level -6db`,
 | `/tone level +3` | Règle en relatif |
 | `/tone wave saw; /out gain -3` | Plusieurs commandes d'un coup |
 | `/undo`, `/redo` | Annule, rétablit |
-| `/theme ambre`, `/zoom 150`, `/name KICK-1` | Apparence et nom de l'instance |
+| `/theme amber`, `/zoom 150`, `/name KICK-1` | Apparence et nom de l'instance |
 | `/art camion` | Affiche un dessin ASCII (voir `ascii/`) |
 | Échap | Retour à l'accueil |
 

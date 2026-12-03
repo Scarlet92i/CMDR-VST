@@ -12,7 +12,8 @@ Première version : le squelette du plugin, sans les vrais modules sonores.
 - `/undo` et `/redo` sur les commandes et les gestes à la souris.
 - Tous les réglages sont automatisables dans Ableton et sauvegardés dans le projet.
 - Module de test `/tone` (petit synthé polyphonique) et sortie `/out` avec limiteur de sécurité à -0,3 dB.
-- Thèmes vert et ambre (`/theme`), zoom 100 à 200 % (`/zoom`), nom d'instance (`/name`).
+- Interface en anglais.
+- Thèmes green et amber (`/theme`), zoom 100 à 200 % (`/zoom`), nom d'instance (`/name`).
 - Dessins ASCII : dossier `ascii/` intégré, dossier perso `Documents\CMDR\ascii`, `/art`, animations.
 - Quelques commandes Linux cachées.
 - Tests automatiques du moteur de commandes et compilation Windows automatique sur GitHub.

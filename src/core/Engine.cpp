@@ -179,9 +179,9 @@ void Engine::unknown (const std::string& word)
     }
 
     if (best.empty())
-        say ("Commande inconnue : " + word + ". Tape /help pour la liste.");
+        say ("Unknown command: " + word + ". Type /help for the list.");
     else
-        say ("Commande inconnue : " + word + ". Tu voulais dire " + best + " ?");
+        say ("Unknown command: " + word + ". Did you mean " + best + "?");
 }
 
 void Engine::execute (const std::string& line)
@@ -233,7 +233,7 @@ void Engine::executeOne (const std::string& command, std::vector<Change>& change
     // Un nom de module sans '/' : on aide gentiment.
     if (findModule (head) != nullptr)
     {
-        say ("Les commandes commencent par / : essaie /" + head + ".");
+        say ("Commands start with /: try /" + head + ".");
         return;
     }
 
@@ -270,7 +270,7 @@ void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::
     {
         for (const auto& p : module.params)
             setValue (p, p.def, changes);
-        say ("/" + module.name + " remis à zéro.");
+        say ("/" + module.name + " reset to defaults.");
         return;
     }
 
@@ -302,9 +302,9 @@ void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::
         }
 
         if (best.empty())
-            say ("/" + module.name + " n'a pas de réglage « " + key + " ». Tape /help " + module.name + ".");
+            say ("/" + module.name + " has no setting '" + key + "'. Type /help " + module.name + ".");
         else
-            say ("/" + module.name + " n'a pas de réglage « " + key + " ». Tu voulais dire " + best + " ?");
+            say ("/" + module.name + " has no setting '" + key + "'. Did you mean " + best + "?");
         return;
     }
 
@@ -343,7 +343,7 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             const auto* module = findModule (text::startsWith (arg, "/") ? arg.substr (1) : arg);
             if (module == nullptr)
             {
-                say ("Pas d'aide pour « " + arg + " ».");
+                say ("No help for '" + arg + "'.");
                 return true;
             }
 
@@ -363,7 +363,7 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
                 lines.push_back (text::padRight ("  " + p.key, 12) + text::padRight (range, 24) + p.help);
             }
             lines.push_back ("");
-            lines.push_back ("Exemple : /" + module->name + " " + module->params.front().key + " "
+            lines.push_back ("Example: /" + module->name + " " + module->params.front().key + " "
                              + (module->params.front().isChoice() ? module->params.front().choices.back()
                                                                    : formatPlain (module->params.front().def) + unitSuffix (module->params.front().unit)));
             showText (lines);
@@ -371,22 +371,22 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
         }
 
         std::vector<std::string> lines {
-            "COMMANDES",
+            "COMMANDS",
             "",
         };
         for (const auto& m : allModules())
             lines.push_back (text::padRight ("  /" + m.name, 22) + m.help);
         lines.insert (lines.end(), {
-            text::padRight ("  /module réglage valeur", 22) + "règle directement, ex. /tone level -6db",
-            text::padRight ("  /help module", 22) + "réglages d'un module",
-            text::padRight ("  /undo  /redo", 22) + "annule ou rétablit",
-            text::padRight ("  /theme vert|ambre", 22) + "couleur de l'écran",
-            text::padRight ("  /zoom 100…200", 22) + "taille de l'interface",
-            text::padRight ("  /name NOM", 22) + "nom de cette instance",
-            text::padRight ("  /art [nom]", 22) + "affiche un dessin ASCII",
-            text::padRight ("  /home  (Échap)", 22) + "écran d'accueil",
+            text::padRight ("  /module key value", 22) + "set directly, e.g. /tone level -6db",
+            text::padRight ("  /help module", 22) + "settings of a module",
+            text::padRight ("  /undo  /redo", 22) + "undo or redo",
+            text::padRight ("  /theme green|amber", 22) + "screen colour",
+            text::padRight ("  /zoom 100…200", 22) + "interface size",
+            text::padRight ("  /name NAME", 22) + "name of this instance",
+            text::padRight ("  /art [name]", 22) + "show an ASCII drawing",
+            text::padRight ("  /home  (Esc)", 22) + "home screen",
             "",
-            "Tab complète, flèche haut rappelle, ';' enchaîne plusieurs commandes.",
+            "Tab completes, Up recalls, ';' chains several commands.",
         });
         showText (lines);
         return true;
@@ -412,7 +412,7 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
         auto& to = head == "/undo" ? redoStack : undoStack;
         if (from.empty())
         {
-            say (head == "/undo" ? "Rien à annuler." : "Rien à rétablir.");
+            say (head == "/undo" ? "Nothing to undo." : "Nothing to redo.");
             return true;
         }
 
@@ -427,7 +427,7 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
                 store.set (c.id, c.after);
 
         to.push_back (group);
-        say (head == "/undo" ? "Annulé (" + std::to_string (group.size()) + " réglage(s))." : "Rétabli.");
+        say (head == "/undo" ? "Undone (" + std::to_string (group.size()) + " setting(s))." : "Redone.");
         return true;
     }
 
@@ -438,30 +438,30 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             for (const auto& m : allModules())
                 for (const auto& p : m.params)
                     setValue (p, p.def, changes);
-            say ("Tous les réglages sont revenus à leur valeur de départ.");
+            say ("All settings are back to their defaults.");
             return true;
         }
         if (const auto* module = findModule (text::startsWith (arg, "/") ? arg.substr (1) : arg))
         {
             for (const auto& p : module->params)
                 setValue (p, p.def, changes);
-            say ("/" + module->name + " remis à zéro.");
+            say ("/" + module->name + " reset to defaults.");
             return true;
         }
-        say ("Module inconnu : " + arg + ".");
+        say ("Unknown module: " + arg + ".");
         return true;
     }
 
     if (head == "/theme")
     {
-        if (arg == "vert" || arg == "ambre")
+        if (arg == "green" || arg == "amber")
         {
             settings.theme = arg;
-            say ("Thème " + arg + ".");
+            say ("Theme " + arg + ".");
         }
         else
         {
-            say ("Thèmes : vert, ambre.");
+            say ("Themes: green, amber.");
         }
         return true;
     }
@@ -476,7 +476,7 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
         }
         else
         {
-            say ("Zoom entre 100 et 200, ex. /zoom 150.");
+            say ("Zoom between 100 and 200, e.g. /zoom 150.");
         }
         return true;
     }
@@ -485,13 +485,13 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
     {
         if (tokens.size() < 2)
         {
-            say ("Cette instance s'appelle " + settings.name + ".");
+            say ("This instance is called " + settings.name + ".");
             return true;
         }
         std::string name = tokens[1];
         std::transform (name.begin(), name.end(), name.begin(), [] (unsigned char c) { return (char) std::toupper (c); });
         settings.name = name.substr (0, 16);
-        say ("Instance renommée " + settings.name + ".");
+        say ("Instance renamed " + settings.name + ".");
         return true;
     }
 
@@ -503,13 +503,13 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             if (artNames)
                 for (const auto& n : artNames())
                     list += (list.empty() ? "" : "  ") + n;
-            say (list.empty() ? "Aucun dessin trouvé." : "Dessins : " + list);
+            say (list.empty() ? "No drawings found." : "Drawings: " + list);
             return true;
         }
 
         if (! artLookup || ! artLookup (arg).has_value())
         {
-            say ("Pas de dessin « " + arg + " ». Tape /art pour la liste.");
+            say ("No drawing '" + arg + "'. Type /art for the list.");
             return true;
         }
 
@@ -534,17 +534,17 @@ void Engine::runLinuxCommand (const std::vector<std::string>& tokens)
     }
     else if (head == "whoami")
     {
-        say ("teufeur");
+        say ("raver");
     }
     else if (head == "pwd")
     {
-        say ("/teuf/" + text::lower (settings.name));
+        say ("/rave/" + text::lower (settings.name));
     }
     else if (head == "uptime")
     {
         const auto minutes = std::chrono::duration_cast<std::chrono::minutes> (std::chrono::steady_clock::now() - startTime).count();
-        say ("En teuf depuis " + std::to_string (minutes / 60) + "h" + (minutes % 60 < 10 ? "0" : "") + std::to_string (minutes % 60)
-             + ", charge moyenne : 180 BPM");
+        say ("Raving for " + std::to_string (minutes / 60) + "h" + (minutes % 60 < 10 ? "0" : "") + std::to_string (minutes % 60)
+             + ", load average: 180 BPM");
     }
     else if (head == "clear")
     {
@@ -554,7 +554,7 @@ void Engine::runLinuxCommand (const std::vector<std::string>& tokens)
     }
     else if (head == "exit")
     {
-        say ("On ne quitte pas une teuf avant le lever du soleil.");
+        say ("Nobody leaves the rave before sunrise.");
     }
     else if (head == "help")
     {
@@ -574,7 +574,7 @@ void Engine::runLinuxCommand (const std::vector<std::string>& tokens)
         }
         else
         {
-            say ("cd: " + tokens[1] + ": aucun module de ce nom");
+            say ("cd: " + tokens[1] + ": no such module");
         }
     }
     else if (head == "sudo")
@@ -584,10 +584,10 @@ void Engine::runLinuxCommand (const std::vector<std::string>& tokens)
             rest += (i > 1 ? " " : "") + tokens[i];
 
         if (rest == "rm -rf /" || rest == "rm -rf /*")
-            showText ({ "rm: suppression de /teuf/kick …", "rm: suppression de /teuf/basse …", "rm: suppression de /teuf/sound-system …",
-                        "", "Impossible de supprimer la tekno." });
+            showText ({ "rm: removing /rave/kick …", "rm: removing /rave/bass …", "rm: removing /rave/sound-system …",
+                        "", "Cannot remove the tekno." });
         else
-            say ("Tu es déjà root ici.");
+            say ("You are already root here.");
     }
 }
 
@@ -638,7 +638,7 @@ std::vector<std::string> Engine::complete (const std::string& line) const
     }
     else if (text::lower (tokens[0]) == "/theme")
     {
-        candidates = { "vert", "ambre" };
+        candidates = { "green", "amber" };
     }
     else if (text::lower (tokens[0]) == "/art" && artNames)
     {
@@ -730,7 +730,7 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
             for (const auto& m : allModules())
                 body.push_back (" " + text::padRight ("/" + m.name, 9) + m.help);
             body.emplace_back();
-            body.push_back (" Tape /tone pour ouvrir un module, /help pour toutes les commandes.");
+            body.push_back (" Type /tone to open a module, /help for all commands.");
             break;
         }
 
@@ -769,7 +769,7 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
                 body.emplace_back();
             }
 
-            body.push_back (" Glisse un potard à la souris, double-clic = valeur de départ.");
+            body.push_back (" Drag a knob with the mouse, double-click = default value.");
             break;
         }
 
@@ -803,7 +803,7 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
     {
         const int hidden = (int) body.size() - rows + 1;
         body.resize ((size_t) (rows - 1));
-        body.push_back (" … " + std::to_string (hidden) + " ligne(s) de plus");
+        body.push_back (" … " + std::to_string (hidden) + " more line(s)");
     }
 
     while ((int) body.size() < rows)
@@ -868,7 +868,7 @@ Screen Engine::render (const HostInfo& host, const MeterState& meter, const std:
     out.push_back (boxLine (" OUT L " + renderMeterBar (meter.rmsDb[0], meter.peakHoldDb[0]) + " " + dbText (meter.rmsDb[0])
                             + (meter.clip ? "   CLIP" : "")));
     out.push_back (boxLine ("     R " + renderMeterBar (meter.rmsDb[1], meter.peakHoldDb[1]) + " " + dbText (meter.rmsDb[1])
-                            + "   pic " + (peak <= -99.0f ? std::string ("-∞") : formatPlain (peak))));
+                            + "   peak " + (peak <= -99.0f ? std::string ("-∞") : formatPlain (peak))));
     out.push_back (boxLine ("        -60   -48   -36   -24   -12    0 dB"));
 
     out.push_back (rule ("╠", "═", "╣"));

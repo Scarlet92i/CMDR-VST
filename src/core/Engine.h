@@ -55,7 +55,7 @@ class Engine
 public:
     struct Settings
     {
-        std::string theme = "vert";  // "vert" ou "ambre"
+        std::string theme = "green"; // "green" ou "amber"
         int zoom = 100;              // 100 à 200 %
         std::string name = "CMDR-1";
     };

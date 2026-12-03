@@ -209,7 +209,11 @@ void CmdrProcessor::setStateInformation (const void* data, int sizeInBytes)
     // ignorés, les nouveaux gardent leur valeur de départ.
     state.replaceState (tree);
 
-    engine.settings.theme = tree.getProperty ("theme", "vert").toString().toStdString();
+    // Les projets v0.1 enregistraient le thème en français.
+    auto theme = tree.getProperty ("theme", "green").toString();
+    if (theme == "vert") theme = "green";
+    if (theme == "ambre") theme = "amber";
+    engine.settings.theme = theme.toStdString();
     engine.settings.zoom = juce::jlimit (100, 200, (int) tree.getProperty ("zoom", 100));
     engine.settings.name = tree.getProperty ("name", "CMDR-1").toString().toStdString();
 }

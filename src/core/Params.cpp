@@ -80,25 +80,25 @@ namespace
         // Il sera remplacé par les vrais modules (/sherm, /kick…).
         ModuleSpec tone;
         tone.name = "tone";
-        tone.title = "SON DE TEST";
-        tone.help = "Petit synthé de test pour vérifier MIDI, son et commandes.";
+        tone.title = "TEST TONE";
+        tone.help = "Test synth to check MIDI, audio and commands.";
         tone.params = {
-            choice ("tone", "wave", "FORME", "Forme d'onde : sine, saw ou square.", { "sine", "saw", "square" }, 1),
-            param ("tone", "level", "NIVEAU", "Volume du son de test.", Unit::decibels, -60.0f, 0.0f, -12.0f),
-            param ("tone", "attack", "ATTAQUE", "Temps de montée de la note.", Unit::milliseconds, 1.0f, 2000.0f, 5.0f, true),
-            param ("tone", "release", "RELÂCHE", "Temps de chute après la note.", Unit::milliseconds, 5.0f, 5000.0f, 200.0f, true),
-            param ("tone", "tune", "ACCORD", "Transposition en demi-tons.", Unit::semitones, -24.0f, 24.0f, 0.0f),
+            choice ("tone", "wave", "WAVE", "Waveform: sine, saw or square.", { "sine", "saw", "square" }, 1),
+            param ("tone", "level", "LEVEL", "Test tone volume.", Unit::decibels, -60.0f, 0.0f, -12.0f),
+            param ("tone", "attack", "ATTACK", "Note rise time.", Unit::milliseconds, 1.0f, 2000.0f, 5.0f, true),
+            param ("tone", "release", "RELEASE", "Fade time after the note.", Unit::milliseconds, 5.0f, 5000.0f, 200.0f, true),
+            param ("tone", "tune", "TUNE", "Transpose in semitones.", Unit::semitones, -24.0f, 24.0f, 0.0f),
         };
         modules.push_back (tone);
 
         // Sortie : niveau général et limiteur de sécurité.
         ModuleSpec out;
         out.name = "out";
-        out.title = "SORTIE";
-        out.help = "Niveau de sortie de l'instance, avant le limiteur de sécurité.";
+        out.title = "OUTPUT";
+        out.help = "Instance output level, before the safety limiter.";
         out.params = {
-            param ("out", "gain", "GAIN", "Gain de sortie.", Unit::decibels, -60.0f, 6.0f, 0.0f),
-            choice ("out", "limit", "LIMITEUR", "Limiteur de sécurité à 0 dB : on ou off.", { "off", "on" }, 1),
+            param ("out", "gain", "GAIN", "Output gain.", Unit::decibels, -60.0f, 6.0f, 0.0f),
+            choice ("out", "limit", "LIMITER", "Safety limiter at 0 dB: on or off.", { "off", "on" }, 1),
         };
         modules.push_back (out);
 
@@ -149,13 +149,13 @@ namespace
 
         if (written.has_value() && *written != spec.unit)
         {
-            error = "unité inattendue pour ce réglage";
+            error = "unexpected unit for this setting";
             return false;
         }
 
         if (token.empty())
         {
-            error = "valeur manquante";
+            error = "missing value";
             return false;
         }
 
@@ -166,7 +166,7 @@ namespace
         const double v = std::strtod (token.c_str(), &end);
         if (end == token.c_str() || *end != '\0')
         {
-            error = "« " + token + " » n'est pas un nombre";
+            error = "'" + token + "' is not a number";
             return false;
         }
 
@@ -226,7 +226,7 @@ ParsedValue parseValue (const ParamSpec& spec, const std::string& rawToken, floa
 
     if (token.empty())
     {
-        out.error = "valeur manquante";
+        out.error = "missing value";
         return out;
     }
 
@@ -256,7 +256,7 @@ ParsedValue parseValue (const ParamSpec& spec, const std::string& rawToken, floa
         std::string options;
         for (const auto& c : spec.choices)
             options += (options.empty() ? "" : ", ") + c;
-        out.error = "choix possibles : " + options;
+        out.error = "options: " + options;
         return out;
     }
 

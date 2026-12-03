@@ -133,8 +133,8 @@ void testCommands()
     e.execute ("/tone reset");
     CHECK_NEAR (store.values["tone.level"], -12.0f);
 
-    e.execute ("/theme ambre");
-    CHECK (e.settings.theme == "ambre");
+    e.execute ("/theme amber");
+    CHECK (e.settings.theme == "amber");
     e.execute ("/zoom 300");
     CHECK (e.settings.zoom == 100);
     e.execute ("/name kick-1");
@@ -148,7 +148,7 @@ void testCommands()
     e.execute ("cd tone");
     CHECK (e.currentView() == "/tone");
     e.execute ("whoami");
-    CHECK (lastMessage (e) == "teufeur");
+    CHECK (lastMessage (e) == "raver");
 }
 
 void testMouseEdits()

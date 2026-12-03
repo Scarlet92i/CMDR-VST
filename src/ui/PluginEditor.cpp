@@ -100,7 +100,7 @@ CmdrEditor::~CmdrEditor()
 
 juce::Colour CmdrEditor::themeColour() const
 {
-    return engine.settings.theme == "ambre" ? amber : green;
+    return engine.settings.theme == "amber" ? amber : green;
 }
 
 void CmdrEditor::applyTheme()
