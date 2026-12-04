@@ -2,6 +2,7 @@
 #pragma once
 
 #include "../core/Engine.h"
+#include "MonitorWindow.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -81,6 +82,9 @@ private:
     bool focusedOnce = false;
     std::string appliedTheme;
     std::string paintedActive;
+
+    std::unique_ptr<MonitorWindow> monitWindow;
+    void updateMonitWindow();
 
     struct RowCache
     {

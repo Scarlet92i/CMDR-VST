@@ -249,6 +249,17 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     prepareMono (kickBuffer);
     kick.render (kickBuffer.data(), n, ks, hits, numHits);
 
+    // /monit : le son choisi part vers la fenêtre (seulement si elle est ouverte).
+    const bool monitOn = monitorTap.enabled.load();
+    const int monitSource = monitorTap.source.load();
+    auto monitPush = [&] (const float* l, const float* r)
+    {
+        monitorTap.push (l, r, n, getSampleRate(), transport.hasPosition && transport.bpm > 0.0,
+                         transport.ppq, getSampleRate() * 60.0 / bpm);
+    };
+    if (monitOn && monitSource == 1)
+        monitPush (kickBuffer.data(), kickBuffer.data());
+
     // /bass : s'efface sous chaque coup de kick.
     dsp::Bass::Settings bset;
     bset.wave = (dsp::Bass::Wave) juce::jlimit (0, 2, (int) std::lround (value ("bass.wave")));
@@ -265,6 +276,8 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         duckOffsets[h] = hits[h].offset;
     prepareMono (bassBuffer);
     bass.render (bassBuffer.data(), n, bset, bassNotes, numBassNotes, duckOffsets, numHits);
+    if (monitOn && monitSource == 2)
+        monitPush (bassBuffer.data(), bassBuffer.data());
 
     // /sherm in : all, kick, tone (notes MIDI) ou bass passent dans /sherm,
     // le reste est ajouté sans traitement.
@@ -387,6 +400,9 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         }
     }
 
+    if (monitOn && monitSource == 0)
+        monitPush (buffer.getReadPointer (0), buffer.getReadPointer (std::min (1, buffer.getNumChannels() - 1)));
+
     for (int ch = 0; ch < 2; ++ch)
     {
         const int source = std::min (ch, buffer.getNumChannels() - 1);
@@ -420,6 +436,10 @@ void CmdrProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("theme", juce::String (engine.settings.theme), nullptr);
     tree.setProperty ("zoom", engine.settings.zoom, nullptr);
     tree.setProperty ("name", juce::String (engine.settings.name), nullptr);
+    tree.setProperty ("monitOpen", engine.monitOpen, nullptr);
+    tree.setProperty ("monitMode", (int) engine.monit.mode, nullptr);
+    tree.setProperty ("monitLength", (int) engine.monit.length, nullptr);
+    tree.setProperty ("monitSource", engine.monit.source, nullptr);
     tree.setProperty ("kickPattern", juce::String (engine.kickPattern.toString (StepPattern::maxSteps)), nullptr);
     tree.setProperty ("bassPattern", juce::String (engine.bassPattern.toString (StepPattern::maxSteps)), nullptr);
     tree.setProperty ("bassNotes", juce::String (engine.bassNotesText (StepPattern::maxSteps)), nullptr);
@@ -447,6 +467,10 @@ void CmdrProcessor::setStateInformation (const void* data, int sizeInBytes)
     engine.settings.theme = theme.toStdString();
     engine.settings.zoom = juce::jlimit (100, 200, (int) tree.getProperty ("zoom", 100));
     engine.settings.name = tree.getProperty ("name", "CMDR-1").toString().toStdString();
+    engine.monitOpen = (bool) tree.getProperty ("monitOpen", false);
+    engine.monit.mode = (MonitorView::Mode) juce::jlimit (0, 2, (int) tree.getProperty ("monitMode", 0));
+    engine.monit.length = (MonitorAnalyzer::ScopeLength) juce::jlimit (0, 2, (int) tree.getProperty ("monitLength", 0));
+    engine.monit.source = juce::jlimit (0, 2, (int) tree.getProperty ("monitSource", 0));
     if (tree.hasProperty ("kickPattern"))
         engine.kickPattern.parse (tree.getProperty ("kickPattern").toString().toStdString());
     if (tree.hasProperty ("bassPattern"))

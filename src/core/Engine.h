@@ -5,6 +5,7 @@
 // de commande.
 #pragma once
 
+#include "Monitor.h"
 #include "Params.h"
 #include "Pattern.h"
 
@@ -97,6 +98,10 @@ public:
     // /stop met CMDR en pause (plus de nouveaux sons, Ableton continue), /play relance.
     std::atomic<bool> paused { false };
 
+    // /monit : fenêtre de contrôle du signal (ouverte ou non, vue, source…).
+    bool monitOpen = false;
+    MonitorView monit;
+
     // Motifs des séquenceurs (lus par le traitement du son).
     StepPattern kickPattern;
     StepPattern bassPattern;
@@ -135,6 +140,7 @@ private:
     void runLinuxCommand (const std::vector<std::string>& tokens);
     bool runBuiltin (const std::vector<std::string>& tokens, std::vector<Change>& changes);
     void setValue (const ParamSpec& spec, float value, std::vector<Change>& changes);
+    void runMonit (const std::vector<std::string>& tokens);
     void showText (std::vector<std::string> lines);
     void say (const std::string& line);
     void unknown (const std::string& word);

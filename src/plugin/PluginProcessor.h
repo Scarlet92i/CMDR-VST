@@ -57,6 +57,9 @@ public:
     };
     Levels levels;
 
+    // Son envoyé à la fenêtre /monit.
+    MonitorTap monitorTap;
+
     HostInfo getHostInfo() const;
 
 private:

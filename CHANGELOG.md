@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.5.0 — /monit
+
+A separate monitor window to see the sound, in the same ASCII style, opened next to the CMDR window.
+
+- `/monit` opens it, `/monit close` (or the window's close button) closes it. It stays on top of Ableton,
+  hides when you switch to another app (Alt+Tab), closes with the plugin window and comes back when you reopen it.
+- Spectrum: 20 Hz to 20 kHz, 0 to -72 dB, with a +3 dB/octave slope so a balanced mix looks roughly flat,
+  and orange peak-hold markers that fall after 1.5 s.
+- Scope: the waveform of the last full beat or bar, locked to Ableton's tempo (`beat`, `bar`), or free-running (`free`).
+- Meters: peak (held) and RMS per channel, crest factor, stereo correlation (-1 to +1) and width.
+- Views: `/monit all` (spectrum + scope), `/monit spectrum`, `/monit scope`.
+- Source: `/monit out` (what leaves CMDR), `/monit kick` or `/monit bass` (the module alone, before `/sherm`).
+- `/monit freeze` holds the picture, again to resume. Words can be combined: `/monit scope bar bass`.
+- Costs nothing when the window is closed.
+- macOS build: VST3, Audio Unit and standalone app (Apple Silicon and Intel), with `INSTALLATION-mac.txt`.
+- `COMMANDS.txt`: every command and setting on one page, included in both packages.
+
 ## v0.4.0 — /bass
 
 Rolling mono bass, locked to the kick. It plays before `/sherm`, ducked under every kick hit.

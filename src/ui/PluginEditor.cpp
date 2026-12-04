@@ -113,6 +113,36 @@ CmdrEditor::CmdrEditor (CmdrProcessor& p)
 CmdrEditor::~CmdrEditor()
 {
     stopTimer();
+    monitWindow.reset();
+    processor.monitorTap.enabled.store (false);
+}
+
+void CmdrEditor::updateMonitWindow()
+{
+    // La fenêtre /monit suit l'état du moteur ; elle se ferme avec le plugin
+    // et revient à sa réouverture.
+    processor.monitorTap.source.store (engine.monit.source);
+    processor.monitorTap.enabled.store (engine.monitOpen);
+
+    if (engine.monitOpen && monitWindow == nullptr && isShowing())
+    {
+        monitWindow = std::make_unique<MonitorWindow> (processor, typeface, [this] { engine.monitOpen = false; });
+        monitWindow->placeBeside (getTopLevelComponent());
+        monitWindow->setVisible (true);
+    }
+    else if (! engine.monitOpen && monitWindow != nullptr)
+    {
+        monitWindow.reset();
+    }
+
+    // Au premier plan seulement quand Ableton l'est (et que le plugin est affiché) :
+    // après un Alt+Tab vers une autre appli, la fenêtre se cache, puis revient.
+    if (monitWindow != nullptr)
+    {
+        const bool show = isShowing() && juce::Process::isForegroundProcess();
+        if (monitWindow->isVisible() != show)
+            monitWindow->setVisible (show);
+    }
 }
 
 juce::Colour CmdrEditor::themeColour() const
@@ -214,6 +244,8 @@ void CmdrEditor::timerCallback()
                 repaint (rowBounds ((int) row));
         screen = std::move (next);
     }
+
+    updateMonitWindow();
 
     if (! focusedOnce && isShowing())
     {

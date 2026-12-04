@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CMDR VERSION 0.4.0 LANGUAGES C CXX)
+project(CMDR VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,7 @@ add_library(cmdr_core STATIC
     src/core/Text.cpp
     src/core/Params.cpp
     src/core/Engine.cpp
+    src/core/Monitor.cpp
     src/core/Pattern.cpp
     src/dsp/Bass.cpp
     src/dsp/Kick.cpp
@@ -58,13 +59,20 @@ if(CMDR_BUILD_PLUGIN)
         FetchContent_MakeAvailable(juce)
     endif()
 
+    # Sur Mac : aussi en Audio Unit (Logic, GarageBand ; Ableton lit les deux).
+    if(APPLE)
+        set(CMDR_FORMATS VST3 AU Standalone)
+    else()
+        set(CMDR_FORMATS VST3 Standalone)
+    endif()
+
     juce_add_plugin(CMDR
         PRODUCT_NAME "CMDR"
         COMPANY_NAME "CMDR"
         BUNDLE_ID "fr.cmdr.cmdr"
         PLUGIN_MANUFACTURER_CODE Cmdr
         PLUGIN_CODE Cmd1
-        FORMATS VST3 Standalone
+        FORMATS ${CMDR_FORMATS}
         IS_SYNTH TRUE
         NEEDS_MIDI_INPUT TRUE
         NEEDS_MIDI_OUTPUT FALSE
@@ -87,7 +95,8 @@ if(CMDR_BUILD_PLUGIN)
         src/plugin/PluginProcessor.cpp
         src/plugin/ToneSynth.cpp
         src/ui/PluginEditor.cpp
-        src/ui/AsciiArt.cpp)
+        src/ui/AsciiArt.cpp
+        src/ui/MonitorWindow.cpp)
 
     target_compile_definitions(CMDR PUBLIC
         JUCE_WEB_BROWSER=0

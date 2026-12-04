@@ -1,7 +1,7 @@
 name: Compilation
 
-# On every push and PR: automated tests, then the Windows plugin build.
-# The .vst3 can be downloaded from the Actions tab ("Artifacts" section).
+# On every push and PR: automated tests, then the Windows and macOS plugin builds.
+# The packages can be downloaded from the Actions tab ("Artifacts" section).
 # On a vX.Y.Z tag, a GitHub Release is created with the .vst3 attached.
 
 on:
@@ -44,6 +44,7 @@ jobs:
           Copy-Item -Recurse build/CMDR_artefacts/Release/VST3/CMDR.vst3 package/
           Copy-Item build/CMDR_artefacts/Release/Standalone/CMDR.exe package/
           Copy-Item INSTALLATION.txt package/
+          Copy-Item COMMANDS.txt package/
       - name: Envoi du paquet
         uses: actions/upload-artifact@v4
         with:
@@ -59,3 +60,46 @@ jobs:
         with:
           files: CMDR-${{ github.ref_name }}-windows.zip
           body_path: CHANGELOG.md
+
+  macos:
+    name: Plugin macOS (VST3 + AU)
+    # Mac Intel : les Mac M1 de GitHub sont souvent saturés ; la compilation reste universelle.
+    runs-on: macos-15-intel
+    needs: tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configuration
+        # Universel : Mac Apple Silicon (M1…) et Intel, macOS 11 et plus.
+        run: >
+          cmake -S . -B build -DCMDR_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
+          "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: Compilation
+        run: cmake --build build --config Release --target CMDR_VST3 CMDR_AU CMDR_Standalone --parallel
+      - name: Préparation du paquet
+        # Pas de certificat Apple : signature « ad hoc », suffisante pour un test
+        # (voir INSTALLATION-mac.txt pour lever le blocage de Gatekeeper).
+        run: |
+          mkdir -p package/CMDR
+          cp -R build/CMDR_artefacts/Release/VST3/CMDR.vst3 package/CMDR/
+          cp -R build/CMDR_artefacts/Release/AU/CMDR.component package/CMDR/
+          cp -R build/CMDR_artefacts/Release/Standalone/CMDR.app package/CMDR/
+          for b in package/CMDR/CMDR.vst3 package/CMDR/CMDR.component package/CMDR/CMDR.app; do
+            codesign --force --deep --sign - "$b"
+          done
+          cp INSTALLATION-mac.txt COMMANDS.txt package/CMDR/
+          lipo -info package/CMDR/CMDR.vst3/Contents/MacOS/CMDR
+          # Zip qui garde les droits d'exécution (l'envoi d'artefact les perd sinon).
+          cd package && ditto -c -k --keepParent CMDR ../CMDR-macos.zip
+      - name: Envoi du paquet
+        uses: actions/upload-artifact@v4
+        with:
+          name: CMDR-macos-${{ github.sha }}
+          path: CMDR-macos.zip
+      - name: Release (sur un tag uniquement)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: cp CMDR-macos.zip CMDR-${{ github.ref_name }}-macos.zip
+      - name: Publication de la Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: CMDR-${{ github.ref_name }}-macos.zip
