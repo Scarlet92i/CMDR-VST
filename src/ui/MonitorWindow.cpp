@@ -189,7 +189,8 @@ MonitorWindow::MonitorWindow (CmdrProcessor& p, juce::Typeface::Ptr face, std::f
     setUsingNativeTitleBar (true);
     setResizable (false, false);
     setContentOwned (new MonitorComponent (p, std::move (face)), true);
-    // Reste au-dessus d'Ableton, comme la fenêtre du plugin.
+    // Reste au-dessus d'Ableton, comme la fenêtre du plugin ; elle se cache
+    // quand on passe à une autre appli (voir CmdrEditor::updateMonitWindow).
     setAlwaysOnTop (true);
 }
 

@@ -134,6 +134,15 @@ void CmdrEditor::updateMonitWindow()
     {
         monitWindow.reset();
     }
+
+    // Au premier plan seulement quand Ableton l'est (et que le plugin est affiché) :
+    // après un Alt+Tab vers une autre appli, la fenêtre se cache, puis revient.
+    if (monitWindow != nullptr)
+    {
+        const bool show = isShowing() && juce::Process::isForegroundProcess();
+        if (monitWindow->isVisible() != show)
+            monitWindow->setVisible (show);
+    }
 }
 
 juce::Colour CmdrEditor::themeColour() const

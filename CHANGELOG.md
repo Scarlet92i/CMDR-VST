@@ -5,7 +5,7 @@
 A separate monitor window to see the sound, in the same ASCII style, opened next to the CMDR window.
 
 - `/monit` opens it, `/monit close` (or the window's close button) closes it. It stays on top of Ableton,
-  closes with the plugin window and comes back when you reopen it.
+  hides when you switch to another app (Alt+Tab), closes with the plugin window and comes back when you reopen it.
 - Spectrum: 20 Hz to 20 kHz, 0 to -72 dB, with a +3 dB/octave slope so a balanced mix looks roughly flat,
   and orange peak-hold markers that fall after 1.5 s.
 - Scope: the waveform of the last full beat or bar, locked to Ableton's tempo (`beat`, `bar`), or free-running (`free`).
