@@ -3,10 +3,11 @@
 A VST3 for **tekno mental / tribe**, driven by typing commands like in a terminal.
 Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the setting changes.
 
-> Current version: **v0.5 — /monit**. The plugin loads in Ableton with its command prompt, settings,
-> level meter and undo, `/kick` (fat distorted kick + step sequencer), `/bass` (rolling bass locked to the kick)
+> Current version: **v0.6 — /perc**. The plugin loads in Ableton with its command prompt, settings,
+> level meter and undo, `/kick` (fat distorted kick + step sequencer), `/bass` (rolling bass locked to the kick),
+> `/perc` (metal, ring, tom and clap with their own lanes)
 > and `/sherm` (screaming filters and saturation), plus the `/monit` window (spectrum, scope, stereo meters).
-> The next modules (`/perc`, `/arp`…) arrive one by one.
+> The next modules (`/arp`, `/pad`…) arrive one by one.
 
 ## Install (Windows)
 
@@ -36,6 +37,8 @@ Every command is listed in `COMMANDS.txt`.
 | `/bass notes 0 0 7 0 12 0 3 0` | Pitch of each bass step, in semitones from the key |
 | `/bass key g; /bass wave square` | Change the bass key and waveform |
 | `/seq clear` / `/seq reset` | Empty every sequence / restore the default ones |
+| `/perc seq tom x..x..x.` | Pattern of one percussion voice |
+| `/perc tom; /perc dirt 70` | Show the tom's knobs, then dirty it |
 | `/monit` | Open the monitor window (spectrum, scope, meters) |
 | `/monit scope bar bass` | Scope of the bass alone, one bar long |
 | `/sherm in kick` | Only the kick goes through `/sherm` (`all` = everything) |

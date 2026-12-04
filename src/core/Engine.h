@@ -27,6 +27,7 @@ struct HostInfo
     float cpuPercent = 0.0f;
     int kickStep = -1;    // pas joué par le séquenceur de /kick, -1 = arrêté
     int bassStep = -1;
+    int percStep = -1;
     bool paused = false;  // CMDR en pause (/stop)
 };
 
@@ -105,6 +106,11 @@ public:
     // Motifs des séquenceurs (lus par le traitement du son).
     StepPattern kickPattern;
     StepPattern bassPattern;
+    // /perc : une ligne par voix (metal, ring, tom, clap).
+    static constexpr int percLanes = 4;
+    static const char* const percLaneNames[percLanes];
+    std::array<StepPattern, percLanes> percPatterns;
+    static int percLaneIndex (const std::string& name); // -1 si inconnu
     // Hauteur de chaque pas de /bass, en demi-tons par rapport à la tonalité.
     std::array<std::atomic<int>, StepPattern::maxSteps> bassNotes;
 
@@ -148,7 +154,10 @@ private:
 
     std::vector<std::string> renderBody (std::vector<Hotspot>& hotspots, int firstRow, int rows, const HostInfo& host, double timeMs) const;
     bool followsKick (const ModuleSpec& module) const;
-    void runPatternCommand (const ModuleSpec& module, StepPattern& pattern, const std::vector<std::string>& tokens, std::vector<Change>& changes);
+    void runPatternCommand (const ModuleSpec& module, StepPattern& pattern, const std::vector<std::string>& tokens, std::vector<Change>& changes,
+                            const std::string& lane = {});
+    bool runPercCommand (const ModuleSpec& module, std::vector<std::string>& tokens, std::vector<Change>& changes);
+    std::vector<const ParamSpec*> visibleParams (const ModuleSpec& module) const;
 
     ParamStore& store;
     View view = View::home;
