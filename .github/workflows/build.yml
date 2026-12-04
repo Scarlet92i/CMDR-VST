@@ -63,7 +63,8 @@ jobs:
 
   macos:
     name: Plugin macOS (VST3 + AU)
-    runs-on: macos-latest
+    # Mac Intel : les Mac M1 de GitHub sont souvent saturés ; la compilation reste universelle.
+    runs-on: macos-15-intel
     needs: tests
     steps:
       - uses: actions/checkout@v4
