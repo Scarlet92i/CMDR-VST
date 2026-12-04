@@ -137,6 +137,44 @@ namespace
         };
         modules.push_back (bass);
 
+        // /perc : quatre percussions (metal FM, ring Karplus, tom, clap), une ligne de séquenceur chacune.
+        // Le panneau montre les réglages communs, puis ceux de la voix choisie (« voice »).
+        ModuleSpec perc;
+        perc.name = "perc";
+        perc.title = "PERCUSSION";
+        perc.help = "Metal, ring, tom and clap, one sequencer lane each.";
+        perc.params = {
+            choice ("perc", "voice", "VOICE", "Voice shown in the panel.", { "metal", "ring", "tom", "clap" }, 0),
+            param ("perc", "swing", "SWING", "Delays every other 1/16 step.", Unit::percent, 0.0f, 75.0f, 0.0f),
+            param ("perc", "drive", "DRIVE", "Saturation on all the percussion.", Unit::percent, 0.0f, 100.0f, 0.0f),
+            param ("perc", "crush", "CRUSH", "Bit and sample rate reduction.", Unit::percent, 0.0f, 100.0f, 0.0f),
+            choice ("perc", "steps", "STEPS", "Sequencer length (1/16 steps).", { "8", "16", "32", "64" }, 1),
+            choice ("perc", "play", "PLAY", "Internal sequencer, MIDI notes, or both.", { "int", "ext", "mix" }, 0),
+        };
+        struct VoiceDef { const char* name; const char* tuneHelp; float tuneMin, tuneMax, tuneDef, decayMin, decayMax, decayDef;
+                          const char* colorHelp; float colorDef, dirtDef, levelDef, panDef; };
+        const VoiceDef voices[] = {
+            { "metal", "Base pitch of the metal.", 500.0f, 12000.0f, 3200.0f, 5.0f, 1500.0f, 60.0f,
+              "Hi-hat (low) to clanging bell (high).", 60.0f, 0.0f, -14.0f, -30.0f },
+            { "ring", "Pitch of the struck string or pipe.", 40.0f, 2000.0f, 330.0f, 50.0f, 5000.0f, 600.0f,
+              "Dull wood (low) to bright metal (high).", 55.0f, 0.0f, -12.0f, 35.0f },
+            { "tom", "Pitch of the tom.", 40.0f, 400.0f, 120.0f, 20.0f, 2000.0f, 260.0f,
+              "Pitch drop at the start, 0 to 2 octaves.", 45.0f, 20.0f, -9.0f, -15.0f },
+            { "clap", "Centre of the noise band.", 400.0f, 6000.0f, 1400.0f, 20.0f, 1000.0f, 180.0f,
+              "Gap between the claps, tight to loose.", 50.0f, 0.0f, -14.0f, 10.0f },
+        };
+        for (const auto& v : voices)
+        {
+            const std::string n = v.name;
+            perc.params.push_back (param ("perc", n + ".tune", "TUNE", v.tuneHelp, Unit::hertz, v.tuneMin, v.tuneMax, v.tuneDef, true));
+            perc.params.push_back (param ("perc", n + ".decay", "DECAY", "Length of the " + n + ".", Unit::milliseconds, v.decayMin, v.decayMax, v.decayDef, true));
+            perc.params.push_back (param ("perc", n + ".color", "COLOR", v.colorHelp, Unit::percent, 0.0f, 100.0f, v.colorDef));
+            perc.params.push_back (param ("perc", n + ".dirt", "DIRT", "Saturation, then wavefolding.", Unit::percent, 0.0f, 100.0f, v.dirtDef));
+            perc.params.push_back (param ("perc", n + ".level", "LEVEL", "Volume of the " + n + ".", Unit::decibels, -60.0f, 6.0f, v.levelDef));
+            perc.params.push_back (param ("perc", n + ".pan", "PAN", "Left (-100) to right (+100).", Unit::percent, -100.0f, 100.0f, v.panDef));
+        }
+        modules.push_back (perc);
+
         // /sherm : filtres + saturation façon filterbank analogique.
         // L'ordre des réglages suit le panneau : caractère, filtres, enveloppe, LFO.
         ModuleSpec sherm;
@@ -170,7 +208,7 @@ namespace
             choice ("sherm", "sync", "SYNC", "LFO locked to the tempo.", { "off", "1/1", "1/2", "1/4", "1/8", "1/16" }, 0),
             choice ("sherm", "shape", "SHAPE", "LFO waveform.", { "sine", "tri", "saw", "square", "random" }, 0),
             // Ajouter les prochains modules à la fin de la liste (les projets enregistrés restent valides).
-            choice ("sherm", "in", "INPUT", "What goes through sherm.", { "all", "kick", "tone", "bass" }, 0),
+            choice ("sherm", "in", "INPUT", "What goes through sherm.", { "all", "kick", "tone", "bass", "perc" }, 0),
         };
         modules.push_back (sherm);
 

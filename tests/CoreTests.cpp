@@ -5,6 +5,7 @@
 #include "../src/core/Text.h"
 #include "../src/dsp/Bass.h"
 #include "../src/dsp/Kick.h"
+#include "../src/dsp/Perc.h"
 #include "../src/dsp/Sherm.h"
 
 #include <algorithm>
@@ -910,7 +911,7 @@ void testMonit()
     e.execute ("/monit spectrum");
     CHECK (e.monit.mode == cmdr::MonitorView::Mode::spectrum);
     e.execute ("/monit banana");
-    CHECK (contains (lastMessage (e), "/monit [all"));
+    CHECK (contains (lastMessage (e), "/monit all|spectrum"));
     e.execute ("/monit close");
     CHECK (! e.monitOpen);
     e.execute ("monit out");
@@ -918,6 +919,192 @@ void testMonit()
     CHECK (e.monit.source == 0);
     const auto c = e.complete ("/monit sp");
     CHECK (std::find (c.begin(), c.end(), "/monit spectrum") != c.end());
+}
+void testPerc()
+{
+    using P = cmdr::dsp::Perc;
+    constexpr double sr = 48000.0;
+
+    auto render = [] (const P::Settings& s, std::vector<P::Hit> hits, int samples)
+    {
+        P perc;
+        perc.prepare (sr);
+        std::vector<float> l ((size_t) samples, 0.0f), r ((size_t) samples, 0.0f);
+        for (int start = 0; start < samples; start += 256)
+        {
+            const int n = std::min (256, samples - start);
+            std::vector<P::Hit> in;
+            for (auto h : hits)
+                if (h.offset >= start && h.offset < start + n)
+                {
+                    h.offset -= start;
+                    in.push_back (h);
+                }
+            perc.render (l.data() + start, r.data() + start, n, s, in.data(), (int) in.size());
+        }
+        return std::make_pair (l, r);
+    };
+    auto rms = [] (const std::vector<float>& x, int a, int b)
+    {
+        double sum = 0.0;
+        for (int i = a; i < b; ++i)
+            sum += (double) x[(size_t) i] * x[(size_t) i];
+        return std::sqrt (sum / std::max (1, b - a));
+    };
+
+    // Silence tant qu'aucun coup n'est joué.
+    {
+        P::Settings s;
+        const auto [l, r] = render (s, {}, 4800);
+        CHECK (rms (l, 0, 4800) < 1.0e-6 && rms (r, 0, 4800) < 1.0e-6);
+    }
+
+    // Chaque voix : du son au coup, presque rien une seconde après, et le pan respecté.
+    for (int v = 0; v < P::numVoices; ++v)
+    {
+        P::Settings s;
+        s.voices[(size_t) v].pan = -1.0f;
+        const auto [l, r] = render (s, { { 0, v, 1.0f } }, (int) sr * 2);
+        bool finite = true;
+        for (float x : l)
+            finite = finite && std::isfinite (x);
+        CHECK (finite);
+        CHECK (rms (l, 0, 2400) > 0.005);
+        CHECK (rms (r, 0, 2400) < 1.0e-4);                 // tout à gauche
+        CHECK (rms (l, (int) sr + 48000 / 2, (int) sr * 2) < 0.1 * rms (l, 0, 2400) + 1.0e-5);
+    }
+
+    // decay plus long = son plus long (tom).
+    {
+        P::Settings a, b;
+        a.voices[P::tom].decayMs = 80.0f;
+        b.voices[P::tom].decayMs = 900.0f;
+        const auto ra = render (a, { { 0, P::tom, 1.0f } }, 24000);
+        const auto rb = render (b, { { 0, P::tom, 1.0f } }, 24000);
+        CHECK (rms (rb.first, 9600, 14400) > 10.0 * rms (ra.first, 9600, 14400) + 1.0e-5);
+    }
+
+    // Tout à fond, coups très serrés : fini et borné.
+    {
+        P::Settings s;
+        for (auto& v : s.voices)
+        {
+            v.dirt = 1.0f; v.color = 1.0f; v.levelDb = 6.0f; v.decayMs = 5000.0f;
+        }
+        s.voices[P::ring].tuneHz = 2000.0f;
+        s.drive = 1.0f;
+        s.crush = 1.0f;
+        std::vector<P::Hit> hits;
+        for (int i = 0; i < 400; ++i)
+            hits.push_back ({ i * 120, i % 4, 1.0f });
+        const auto [l, r] = render (s, hits, (int) sr);
+        bool ok = true;
+        for (size_t i = 0; i < l.size(); ++i)
+            ok = ok && std::isfinite (l[i]) && std::isfinite (r[i]) && std::abs (l[i]) < 8.0f && std::abs (r[i]) < 8.0f;
+        CHECK (ok);
+    }
+
+    // CPU : 10 s, les 4 voix sur chaque double croche à 180 BPM.
+    {
+        P::Settings s;
+        std::vector<P::Hit> hits;
+        const int step = (int) (sr * 60.0 / 180.0 / 4.0);
+        for (int i = 0; i * step < (int) sr * 10; ++i)
+            for (int v = 0; v < 4; ++v)
+                hits.push_back ({ i * step, v, 1.0f });
+        const auto t0 = std::chrono::steady_clock::now();
+        render (s, hits, (int) sr * 10);
+        const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        std::printf ("  /perc : 10 s, 4 voix sur chaque pas, en %.0f ms (%.2f %% d'un cœur)\n", seconds * 1000.0, seconds * 10.0);
+        CHECK (seconds < 0.8);
+    }
+}
+
+void testPercCommands()
+{
+    MapStore store;
+    cmdr::Engine e (store);
+    CHECK (e.percPatterns[0].toString (16) == "..x...x...x...x.");
+
+    // Choix de la voix affichée, puis réglage court.
+    e.execute ("/perc tom");
+    CHECK_NEAR (store.values["perc.voice"], 2.0f);
+    e.execute ("/perc tune 150");
+    CHECK_NEAR (store.values["perc.tom.tune"], 150.0f);
+    e.execute ("/perc metal decay 200");
+    CHECK_NEAR (store.values["perc.metal.decay"], 200.0f);
+    CHECK_NEAR (store.values["perc.voice"], 2.0f);      // l'affichage ne change pas
+    e.execute ("/perc clap dirt 80");
+    CHECK_NEAR (store.values["perc.clap.dirt"], 80.0f);
+    e.execute ("/perc swing 30; /perc crush 20");
+    CHECK_NEAR (store.values["perc.swing"], 30.0f);
+    CHECK_NEAR (store.values["perc.crush"], 20.0f);
+    e.execute ("/perc tom.level -3");
+    CHECK_NEAR (store.values["perc.tom.level"], -3.0f);
+    e.execute ("/undo");
+    CHECK_NEAR (store.values["perc.tom.level"], -9.0f);
+
+    // Séquences par voix, dans les deux ordres.
+    e.execute ("/perc seq tom x.x.");
+    CHECK (e.percPatterns[2].toString (4) == "x.x.");
+    e.execute ("/perc clap seq X...");
+    CHECK (e.percPatterns[3].get (0) == cmdr::StepPattern::accent);
+    e.execute ("/perc step ring 2 X");
+    CHECK (e.percPatterns[1].get (1) == cmdr::StepPattern::accent);
+    e.execute ("/perc step 2 X");
+    CHECK (contains (lastMessage (e), "Name the voice"));
+    e.execute ("/perc seq metal reset");
+    CHECK (e.percPatterns[0].toString (16) == "..x...x...x...x.");
+    e.execute ("/perc seq clear");
+    for (const auto& p : e.percPatterns)
+        CHECK (p.toString (16) == "................");
+    e.execute ("/perc seq reset");
+    CHECK (e.percPatterns[2].toString (16) == "......x...x..x..");
+    e.execute ("/seq clear");
+    CHECK (e.percPatterns[0].toString (16) == "................");
+    e.execute ("/seq reset");
+    CHECK (e.percPatterns[0].toString (16) == "..x...x...x...x.");
+
+    // Clic sur un pas d'une ligne.
+    e.toggleStep ("perc.clap.step.5");
+    CHECK (e.percPatterns[3].get (5) == cmdr::StepPattern::on);
+    CHECK (e.commandFor ("perc.clap.step.5") == "/perc step clap 6 x");
+
+    // Panneau : 6 réglages communs + 6 de la voix, 4 lignes de 16 pas, rien ne déborde.
+    e.execute ("/perc steps 64");
+    e.execute ("/perc ring");
+    cmdr::HostInfo host;
+    host.percStep = 37;   // page 33-48
+    const auto screen = e.render (host, {}, {}, 0.0);
+    CHECK (screen.hotspots.size() == 12 + 4 * 16);
+    bool page = false, ringKnobs = false;
+    for (const auto& line : screen.lines)
+    {
+        CHECK (cmdr::text::displayLength (line) == cmdr::Screen::innerWidth + 2);
+        CHECK (line.find ("more line") == std::string::npos);
+        page = page || line.find ("Steps 33-48 of 64") != std::string::npos;
+        ringKnobs = ringKnobs || line.find ("knobs: ring") != std::string::npos;
+    }
+    CHECK (page);
+    CHECK (ringKnobs);
+    bool hasStep37 = false;
+    for (const auto& h : screen.hotspots)
+        hasStep37 = hasStep37 || h.paramId == "perc.tom.step.37";
+    CHECK (hasStep37);
+
+    // /perc reset, /sherm in perc, /monit perc, complétion.
+    e.execute ("/perc reset");
+    CHECK_NEAR (store.values["perc.swing"], 0.0f);
+    CHECK (e.percPatterns[3].get (5) == cmdr::StepPattern::off);
+    e.execute ("/sherm in perc");
+    CHECK_NEAR (store.values["sherm.in"], 4.0f);
+    e.execute ("/monit perc");
+    CHECK (e.monit.source == 3);
+    const auto c = e.complete ("/perc t");
+    CHECK (std::find (c.begin(), c.end(), "/perc tom") != c.end());
+    CHECK (std::find (c.begin(), c.end(), "/perc tune") != c.end());
+    const auto c2 = e.complete ("/perc seq c");
+    CHECK (std::find (c2.begin(), c2.end(), "/perc seq clap") != c2.end());
 }
 } // namespace
 
@@ -936,6 +1123,8 @@ int main()
         { "kick (séquenceur)", testPattern },
         { "bass (son)", testBass },
         { "bass (commandes)", testBassCommands },
+        { "perc (son)", testPerc },
+        { "perc (commandes)", testPercCommands },
         { "monit", testMonit },
     };
 

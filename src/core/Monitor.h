@@ -40,7 +40,7 @@ public:
 
     // Réglages lus par le traitement du son.
     std::atomic<bool> enabled { false };  // la fenêtre est ouverte
-    std::atomic<int> source { 0 };        // 0 out, 1 kick, 2 bass
+    std::atomic<int> source { 0 };        // 0 out, 1 kick, 2 bass, 3 perc
 
 private:
     std::unique_ptr<std::atomic<float>[]> left, right;
@@ -100,7 +100,7 @@ struct MonitorView
     enum class Mode { all, spectrum, scope };
     Mode mode = Mode::all;
     MonitorAnalyzer::ScopeLength length = MonitorAnalyzer::ScopeLength::beat;
-    int source = 0;      // 0 out, 1 kick, 2 bass
+    int source = 0;      // 0 out, 1 kick, 2 bass, 3 perc
     bool frozen = false;
     double bpm = 0.0;
 };

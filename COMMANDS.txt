@@ -1,4 +1,4 @@
-CMDR v0.5 - command reference
+CMDR v0.6 - command reference
 =============================
 
 Click in the "cmdr>" line and type. The "/" is added for you.
@@ -19,8 +19,8 @@ With the mouse: drag a knob up/down (Shift = fine), wheel to nudge,
 double-click to reset, click a selector to switch, click a step to
 toggle it (rest > hit > accent). Hover a knob to see its command.
 
-SEQUENCERS (/kick and /bass)
-----------------------------
+SEQUENCERS (/kick, /bass, /perc)
+--------------------------------
 Steps are sixteenth notes locked to Ableton. They run while Ableton plays.
   /kick seq x...X...x..xx...    write a pattern: x hit, X accent, . rest
   /kick seq 4                   four on the floor
@@ -34,6 +34,11 @@ Steps are sixteenth notes locked to Ableton. They run while Ableton plays.
   /bass notes clear             all steps back to the root note
   /bass follow on               bass plays wherever the kick rests (writing a
                                 pattern or clicking a step turns it off)
+  /perc seq tom x..x..x.        /perc has one lane per voice: metal, ring, tom, clap
+  /perc tom seq x..x..x.        same thing, other order
+  /perc step clap 5 X           one step of one lane
+  /perc seq clear|reset|random  every perc lane at once
+  /perc swing 30                delays every other step (0..75 %)
   /seq clear                    empty every sequence
   /seq reset                    restore every original sequence
 
@@ -43,7 +48,7 @@ MONITOR WINDOW
   /monit all                spectrum + scope
   /monit spectrum           spectrum only
   /monit scope              scope only
-  /monit out|kick|bass      what to look at (kick and bass: before /sherm)
+  /monit out|kick|bass|perc what to look at (modules alone: before /sherm)
   /monit beat|bar|free      scope length, locked to the tempo or free
   /monit freeze             hold the picture (again to resume)
   /monit close              close the window
@@ -66,10 +71,14 @@ GENERAL
 
 MODULES AND SETTINGS
 --------------------
-Signal path: /kick and /bass -> /sherm -> /out -> safety limiter.
+Signal path: /kick, /bass and /perc -> /sherm -> /out -> safety limiter.
 
-  /sherm in kick            only the kick goes through /sherm (the rest is mixed in dry)
-  /sherm mix 0              hear the dry sound
+/perc shows the shared knobs, then the knobs of one voice:
+  /perc tom                 show the tom's knobs
+  /perc tune 120            set the voice shown (here the tom)
+  /perc metal decay 30      set another voice directly
+  dirt = saturation then wavefolding per voice; drive and crush act on all of /perc.
+  MIDI (play ext|mix): C, C#, D, D# in any octave = metal, ring, tom, clap.
 
 /kick  -  Fat distorted kick with a step sequencer.
   pitch     30 Hz .. 120 Hz            default 48 Hz      Final pitch of the body.
@@ -102,6 +111,38 @@ Signal path: /kick and /bass -> /sherm -> /out -> safety limiter.
   follow    off|on                     default on         Play wherever the kick does not.
   play      int|ext|mix                default int        Internal sequencer, MIDI notes, or both.
 
+/perc  -  Metal, ring, tom and clap, one sequencer lane each.
+  voice     metal|ring|tom|clap        default metal      Voice shown in the panel.
+  swing     0% .. 75%                  default 0%         Delays every other 1/16 step.
+  drive     0% .. 100%                 default 0%         Saturation on all the percussion.
+  crush     0% .. 100%                 default 0%         Bit and sample rate reduction.
+  steps     8|16|32|64                 default 16         Sequencer length (1/16 steps).
+  play      int|ext|mix                default int        Internal sequencer, MIDI notes, or both.
+  metal.tune 500 Hz .. 12.00 kHz        default 3.20 kHz   Base pitch of the metal.
+  metal.decay 5.0 ms .. 1.50 s           default 60 ms      Length of the metal.
+  metal.color 0% .. 100%                 default 60%        Hi-hat (low) to clanging bell (high).
+  metal.dirt 0% .. 100%                 default 0%         Saturation, then wavefolding.
+  metal.level -60.0 dB .. 6.0 dB         default -14.0 dB   Volume of the metal.
+  metal.pan -100% .. 100%              default -30%       Left (-100) to right (+100).
+  ring.tune 40 Hz .. 2.00 kHz          default 330 Hz     Pitch of the struck string or pipe.
+  ring.decay 50 ms .. 5.00 s            default 600 ms     Length of the ring.
+  ring.color 0% .. 100%                 default 55%        Dull wood (low) to bright metal (high).
+  ring.dirt 0% .. 100%                 default 0%         Saturation, then wavefolding.
+  ring.level -60.0 dB .. 6.0 dB         default -12.0 dB   Volume of the ring.
+  ring.pan  -100% .. 100%              default 35%        Left (-100) to right (+100).
+  tom.tune  40 Hz .. 400 Hz            default 120 Hz     Pitch of the tom.
+  tom.decay 20 ms .. 2.00 s            default 260 ms     Length of the tom.
+  tom.color 0% .. 100%                 default 45%        Pitch drop at the start, 0 to 2 octaves.
+  tom.dirt  0% .. 100%                 default 20%        Saturation, then wavefolding.
+  tom.level -60.0 dB .. 6.0 dB         default -9.0 dB    Volume of the tom.
+  tom.pan   -100% .. 100%              default -15%       Left (-100) to right (+100).
+  clap.tune 400 Hz .. 6.00 kHz         default 1.40 kHz   Centre of the noise band.
+  clap.decay 20 ms .. 1.00 s            default 180 ms     Length of the clap.
+  clap.color 0% .. 100%                 default 50%        Gap between the claps, tight to loose.
+  clap.dirt 0% .. 100%                 default 0%         Saturation, then wavefolding.
+  clap.level -60.0 dB .. 6.0 dB         default -14.0 dB   Volume of the clap.
+  clap.pan  -100% .. 100%              default 10%        Left (-100) to right (+100).
+
 /sherm  -  Screaming filters, drive, fold, ring, crush.
   drive     0% .. 100%                 default 25%        Input saturation.
   fold      0% .. 100%                 default 0%         Wavefolder.
@@ -125,7 +166,7 @@ Signal path: /kick and /bass -> /sherm -> /out -> safety limiter.
   rate      0.05 Hz .. 30 Hz           default 1.0 Hz     LFO speed when sync is off.
   sync      off|1/1|1/2|1/4|1/8|1/16   default off        LFO locked to the tempo.
   shape     sine|tri|saw|square|random default sine       LFO waveform.
-  in        all|kick|tone|bass         default all        What goes through sherm (tone = MIDI notes).
+  in        all|kick|tone|bass|perc    default all        What goes through sherm (tone = MIDI notes).
 
 /out  -  Instance output level, before the safety limiter.
   gain      -60.0 dB .. 6.0 dB         default 0.0 dB     Output gain.

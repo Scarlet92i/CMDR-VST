@@ -6,6 +6,7 @@
 #include "ToneSynth.h"
 #include "../dsp/Bass.h"
 #include "../dsp/Kick.h"
+#include "../dsp/Perc.h"
 #include "../dsp/Sherm.h"
 #include "../ui/AsciiArt.h"
 
@@ -89,6 +90,10 @@ private:
     std::vector<float> kickBuffer, bassBuffer;
     dsp::Bass bass;
     std::atomic<int> bassStep { -1 };
+    dsp::Perc perc;
+    dsp::Perc::Settings percSettings;
+    std::vector<float> percLeft, percRight;
+    std::atomic<int> percStep { -1 };
     std::atomic<int> kickStep { -1 };
     dsp::Sherm sherm;
     std::vector<float> scratch;

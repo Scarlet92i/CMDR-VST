@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.6.0 — /perc
+
+Four cold, metallic percussion voices with one sequencer lane each. They play before `/sherm`.
+
+- `metal`: inharmonic FM, from a dry hi-hat to a clanging bell. `ring`: struck string or pipe (Karplus-Strong).
+  `tom`: tribal tom with a pitch drop. `clap`: filtered noise in several quick claps.
+- Per voice: `tune`, `decay`, `color` (its own meaning per voice), `dirt` (saturation then wavefolding), `level`, `pan`.
+- On all of /perc: `swing` (0–75 %, delays every other step), `drive`, `crush` (bit and sample rate reduction),
+  `steps` 8/16/32/64, `play` int/ext/mix (MIDI C, C#, D, D# = metal, ring, tom, clap).
+- The panel shows the shared knobs and one voice at a time: `/perc tom` shows the tom, then `/perc tune 120`
+  sets it. `/perc metal decay 30` sets a voice directly.
+- Four lanes in the panel, clickable. Beyond 16 steps the grid shows the page being played.
+  `/perc seq tom x..x..x.`, `/perc step clap 5 X`, `/perc seq clear|reset|random` for every lane at once.
+- Default patterns: metal on the off-beats, a sparse tom roll, one ring hit, one clap.
+- `/sherm in perc` and `/monit perc`. `/seq clear|reset` and `/reset` include the perc lanes, saved in the project.
+
 ## v0.5.0 — /monit
 
 A separate monitor window to see the sound, in the same ASCII style, opened next to the CMDR window.

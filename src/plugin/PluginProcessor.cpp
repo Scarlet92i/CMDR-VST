@@ -115,6 +115,9 @@ void CmdrProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     kickBuffer.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     bassBuffer.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     bass.prepare (sampleRate);
+    perc.prepare (sampleRate);
+    percLeft.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
+    percRight.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     limiterEnvelope = 0.0f;
     // Relâche du limiteur : environ 80 ms.
     limiterRelease = (float) std::exp (-1.0 / (0.080 * sampleRate));
@@ -168,6 +171,9 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     auto stepsOf = [this] (const char* id) { return stepCounts[(size_t) juce::jlimit (0, 3, (int) std::lround (value (id)))]; };
     const int kickSteps = stepsOf ("kick.steps");
     const int bassSteps = stepsOf ("bass.steps");
+    const int percSteps = stepsOf ("perc.steps");
+    const int percMode = (int) std::lround (value ("perc.play"));
+    const double swing = value ("perc.swing") * 0.01 * 0.5; // retard des pas impairs, en fraction de pas
     const int kickMode = (int) std::lround (value ("kick.play")); // 0 int, 1 ext, 2 mix
     const int bassMode = (int) std::lround (value ("bass.play"));
     const bool bassFollows = value ("bass.follow") > 0.5f;
@@ -180,7 +186,9 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     int numHits = 0;
     dsp::Bass::Note bassNotes[80];
     int numBassNotes = 0;
-    int currentKickStep = -1, currentBassStep = -1;
+    int currentKickStep = -1, currentBassStep = -1, currentPercStep = -1;
+    dsp::Perc::Hit percHits[160];
+    int numPercHits = 0;
 
     if (! paused && transport.hasPosition && transport.bpm > 0.0)
     {
@@ -189,6 +197,26 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         const auto first = (long long) std::floor (startStep);
         currentKickStep = (int) (((first % kickSteps) + kickSteps) % kickSteps);
         currentBassStep = (int) (((first % bassSteps) + bassSteps) % bassSteps);
+        currentPercStep = (int) (((first % percSteps) + percSteps) % percSteps);
+
+        // /perc : le swing décale les pas impairs, qui peuvent tomber dans le bloc suivant.
+        if (percMode != 1)
+        {
+            for (auto k = (long long) std::floor (startStep) - 1; (double) k < endStep; ++k)
+            {
+                const double at = (double) k + ((k & 1) != 0 ? swing : 0.0);
+                if (at < startStep || at >= endStep)
+                    continue;
+                const int offset = juce::jlimit (0, n - 1, (int) std::lround ((at - startStep) * samplesPerStep));
+                const int ps = (int) (((k % percSteps) + percSteps) % percSteps);
+                for (int lane = 0; lane < Engine::percLanes && numPercHits < 150; ++lane)
+                {
+                    const auto cell = engine.percPatterns[(size_t) lane].get (ps);
+                    if (cell != StepPattern::off)
+                        percHits[numPercHits++] = { offset, lane, cell == StepPattern::accent ? 1.0f : 0.75f };
+                }
+            }
+        }
 
         for (auto k = (long long) std::ceil (startStep - 1.0e-9); (double) k < endStep && numHits < 64; ++k)
         {
@@ -213,6 +241,7 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     }
     kickStep.store (currentKickStep);
     bassStep.store (currentBassStep);
+    percStep.store (currentPercStep);
 
     for (const auto metadata : midi)
     {
@@ -223,9 +252,13 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             hits[numHits++] = { metadata.samplePosition, msg.getFloatVelocity() };
         if (bassMode != 0 && numBassNotes < 80)
             bassNotes[numBassNotes++] = { metadata.samplePosition, (float) msg.getNoteNumber(), msg.getFloatVelocity(), bassGate };
+        // /perc en MIDI : C, C#, D, D# (toutes octaves) = metal, ring, tom, clap.
+        if (percMode != 0 && numPercHits < 160 && msg.getNoteNumber() % 12 < 4)
+            percHits[numPercHits++] = { metadata.samplePosition, msg.getNoteNumber() % 12, msg.getFloatVelocity() };
     }
     std::sort (hits, hits + numHits, [] (const auto& a, const auto& b) { return a.offset < b.offset; });
     std::sort (bassNotes, bassNotes + numBassNotes, [] (const auto& a, const auto& b) { return a.offset < b.offset; });
+    std::sort (percHits, percHits + numPercHits, [] (const auto& a, const auto& b) { return a.offset < b.offset; });
 
     // /kick
     dsp::Kick::Settings ks;
@@ -279,9 +312,36 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     if (monitOn && monitSource == 2)
         monitPush (bassBuffer.data(), bassBuffer.data());
 
+    // /perc (stéréo).
+    static const char* const laneIds[] = { "metal", "ring", "tom", "clap" };
+    for (int v = 0; v < dsp::Perc::numVoices; ++v)
+    {
+        const std::string id = std::string ("perc.") + laneIds[v];
+        auto& vs = percSettings.voices[(size_t) v];
+        vs.tuneHz = value (id + ".tune");
+        vs.decayMs = value (id + ".decay");
+        vs.color = value (id + ".color") * 0.01f;
+        vs.dirt = value (id + ".dirt") * 0.01f;
+        vs.levelDb = value (id + ".level");
+        vs.pan = value (id + ".pan") * 0.01f;
+    }
+    percSettings.drive = value ("perc.drive") * 0.01f;
+    percSettings.crush = value ("perc.crush") * 0.01f;
+    prepareMono (percLeft);
+    prepareMono (percRight);
+    perc.render (percLeft.data(), percRight.data(), n, percSettings, percHits, numPercHits);
+    if (monitOn && monitSource == 3)
+        monitPush (percLeft.data(), percRight.data());
+
     // /sherm in : all, kick, tone (notes MIDI) ou bass passent dans /sherm,
     // le reste est ajouté sans traitement.
-    const int shermInput = juce::jlimit (0, 3, (int) std::lround (value ("sherm.in")));
+    const int shermInput = juce::jlimit (0, 4, (int) std::lround (value ("sherm.in")));
+    auto addPerc = [&]
+    {
+        buffer.addFrom (0, 0, percLeft.data(), n);
+        if (buffer.getNumChannels() > 1)
+            buffer.addFrom (1, 0, percRight.data(), n);
+    };
     auto addMono = [&] (const std::vector<float>& v)
     {
         for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
@@ -291,6 +351,7 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     {
         addMono (kickBuffer);
         addMono (bassBuffer);
+        addPerc();
     }
 
     // Enveloppe de /sherm relancée par les déclenchements de ce qui y passe.
@@ -306,6 +367,9 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     if (shermInput == 0 || shermInput == 3)
         for (int b = 0; b < numBassNotes; ++b)
             triggers[numTriggers++] = bassNotes[b].offset;
+    if (shermInput == 4)
+        for (int h = 0; h < numPercHits && numTriggers < 192; ++h)
+            triggers[numTriggers++] = percHits[h].offset;
     std::sort (triggers, triggers + numTriggers);
 
     const auto mode = [] (float v) { return (dsp::Sherm::Mode) juce::jlimit (0, 3, (int) std::lround (v)); };
@@ -336,7 +400,15 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     if ((int) scratch.size() < n)
         scratch.resize ((size_t) n);
 
-    if (shermInput == 1 || shermInput == 3)
+    if (shermInput == 4)
+    {
+        // Seulement /perc dans /sherm (déjà stéréo), puis le reste.
+        sherm.process (percLeft.data(), percRight.data(), n, sh, transport, triggers, numTriggers);
+        addPerc();
+        addMono (kickBuffer);
+        addMono (bassBuffer);
+    }
+    else if (shermInput == 1 || shermInput == 3)
     {
         // Une seule source (kick ou basse) passe dans /sherm, puis rejoint le reste.
         auto& source = shermInput == 1 ? kickBuffer : bassBuffer;
@@ -346,6 +418,7 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         if (buffer.getNumChannels() > 1)
             buffer.addFrom (1, 0, scratch.data(), n);
         addMono (shermInput == 1 ? bassBuffer : kickBuffer);
+        addPerc();
     }
     else
     {
@@ -360,6 +433,7 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         {
             addMono (kickBuffer);
             addMono (bassBuffer);
+            addPerc();
         }
     }
 
@@ -419,6 +493,7 @@ HostInfo CmdrProcessor::getHostInfo() const
     info.cpuPercent = (float) (loadMeasurer.getLoadAsPercentage());
     info.kickStep = kickStep.load();
     info.bassStep = bassStep.load();
+    info.percStep = percStep.load();
     info.paused = engine.paused.load();
     return info;
 }
@@ -442,6 +517,9 @@ void CmdrProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("monitSource", engine.monit.source, nullptr);
     tree.setProperty ("kickPattern", juce::String (engine.kickPattern.toString (StepPattern::maxSteps)), nullptr);
     tree.setProperty ("bassPattern", juce::String (engine.bassPattern.toString (StepPattern::maxSteps)), nullptr);
+    for (int lane = 0; lane < Engine::percLanes; ++lane)
+        tree.setProperty (juce::String ("perc_") + Engine::percLaneNames[lane],
+                          juce::String (engine.percPatterns[(size_t) lane].toString (StepPattern::maxSteps)), nullptr);
     tree.setProperty ("bassNotes", juce::String (engine.bassNotesText (StepPattern::maxSteps)), nullptr);
 
     if (auto xml = tree.createXml())
@@ -470,9 +548,12 @@ void CmdrProcessor::setStateInformation (const void* data, int sizeInBytes)
     engine.monitOpen = (bool) tree.getProperty ("monitOpen", false);
     engine.monit.mode = (MonitorView::Mode) juce::jlimit (0, 2, (int) tree.getProperty ("monitMode", 0));
     engine.monit.length = (MonitorAnalyzer::ScopeLength) juce::jlimit (0, 2, (int) tree.getProperty ("monitLength", 0));
-    engine.monit.source = juce::jlimit (0, 2, (int) tree.getProperty ("monitSource", 0));
+    engine.monit.source = juce::jlimit (0, 3, (int) tree.getProperty ("monitSource", 0));
     if (tree.hasProperty ("kickPattern"))
         engine.kickPattern.parse (tree.getProperty ("kickPattern").toString().toStdString());
+    for (int lane = 0; lane < Engine::percLanes; ++lane)
+        if (const auto key = juce::Identifier (juce::String ("perc_") + Engine::percLaneNames[lane]); tree.hasProperty (key))
+            engine.percPatterns[(size_t) lane].parse (tree.getProperty (key).toString().toStdString());
     if (tree.hasProperty ("bassPattern"))
         engine.bassPattern.parse (tree.getProperty ("bassPattern").toString().toStdString());
     if (tree.hasProperty ("bassNotes"))
