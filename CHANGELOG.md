@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.7.0 — /arp
+
+Hypnotic acid arpeggio. It plays before `/sherm`.
+
+- Sound: two slightly detuned oscillators (`wave` saw/square/pulse, `width` = detune and stereo width),
+  resonant low-pass that snaps on every note (`cut`, `reso`, `env`, `decay`), `drive`, `glide`, `level`.
+- Notes: `key` (default `bass` = same key as /bass), `oct`, `chord` minor/min7/5th/sus/dim/phryg, `range` 1–3 octaves,
+  `dir` up/down/updown/random (random repeats the same sequence each time). `/arp notes 0 3 7 12 10` plays your own notes.
+- Rhythm: `rate` 1/8, 1/16, 1/16T, 1/32; free pattern length 1–16 steps (`len`, or the length of the pattern you type),
+  so a 7-step loop shifts against the bar. Accents `X`, `gate` length. Clickable steps.
+- `sweep` + `bars`: the filter breathes slowly over 1 to 16 bars, locked to the tempo.
+- `play`: `int` (chord or notes), `ext` (arpeggiates the MIDI notes you hold), `mix` (the held note transposes the chord).
+- `/sherm in arp`, `/monit arp`; `/seq clear|reset` and `/reset` include the arp; saved in the project.
+- Fix: choices written in capitals (`/bass key G`, `/arp rate 1/16T`) are now accepted in lower case too.
+
 ## v0.6.0 — /perc
 
 Four cold, metallic percussion voices with one sequencer lane each. They play before `/sherm`.

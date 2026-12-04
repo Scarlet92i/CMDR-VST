@@ -149,11 +149,30 @@ void Engine::resetPattern (const std::string& module)
         for (auto& n : bassNotes)
             n.store (0);
     }
+    if (module.empty() || module == "arp")
+    {
+        arpPattern.parse ("xxXxxxXxxxXxxxXx");
+        static constexpr int notes[] = { 0, 3, 7, 10, 12 };
+        for (size_t i = 0; i < arpNotes.size(); ++i)
+            arpNotes[i].store (i < 5 ? notes[i] : 0);
+        arpNoteCount.store (5);
+    }
     // /perc : métal sur les contretemps, roulement de tom clairsemé, une tôle, un clap.
     static const char* const percDefaults[percLanes] = { "..x...x...x...x.", "...x.......x....", "......x...x..x..", "............x..." };
     for (int i = 0; i < percLanes; ++i)
         if (module.empty() || module == "perc" || module == std::string ("perc.") + percLaneNames[i])
             percPatterns[(size_t) i].parse (percDefaults[i]);
+}
+
+std::string Engine::arpNotesText() const
+{
+    std::string s;
+    for (int i = 0; i < arpNoteCount.load(); ++i)
+    {
+        const int n = arpNotes[(size_t) i].load();
+        s += (i > 0 ? " " : "") + std::string (n > 0 ? "+" : "") + std::to_string (n);
+    }
+    return s;
 }
 
 std::string Engine::bassNotesText (int steps) const
@@ -235,12 +254,12 @@ std::vector<std::string> Engine::commandWords() const
 
 void Engine::runMonit (const std::vector<std::string>& tokens)
 {
-    // /monit [all|spectrum|scope] [out|kick|bass|perc] [beat|bar|free] [freeze] — plusieurs mots possibles.
-    const std::string usage = "/monit all|spectrum|scope  out|kick|bass|perc  beat|bar|free  freeze";
+    // /monit [all|spectrum|scope] [out|kick|bass|perc|arp] [beat|bar|free] [freeze] — plusieurs mots possibles.
+    const std::string usage = "/monit all|spectrum|scope out|kick|bass|perc|arp beat|bar|free freeze";
     if (tokens.size() == 1)
     {
         monitOpen = true;
-        say ("Monitor open. View: all|spectrum|scope, source: out|kick|bass|perc.");
+        say ("Monitor open: all|spectrum|scope, source out|kick|bass|perc|arp.");
         say ("Scope length: beat|bar|free. /monit freeze holds, /monit close.");
         return;
     }
@@ -270,6 +289,8 @@ void Engine::runMonit (const std::vector<std::string>& tokens)
             monit.source = 2;
         else if (word == "perc" || word == "/perc")
             monit.source = 3;
+        else if (word == "arp" || word == "/arp")
+            monit.source = 4;
         else if (word == "beat")
             monit.length = MonitorAnalyzer::ScopeLength::beat;
         else if (word == "bar")
@@ -399,6 +420,8 @@ const StepPattern* Engine::patternFor (const std::string& module) const
         return &kickPattern;
     if (module == "bass")
         return &bassPattern;
+    if (module == "arp")
+        return &arpPattern;
     if (text::startsWith (module, "perc."))
         if (const int lane = percLaneIndex (module.substr (5)); lane >= 0)
             return &percPatterns[(size_t) lane];
@@ -420,6 +443,8 @@ namespace
 {
     int stepsFor (const ModuleSpec& module, const ParamStore& store)
     {
+        if (const auto* len = module.find ("len")) // /arp : longueur libre 1..16
+            return std::clamp ((int) std::lround (store.get (len->id)) + 1, 1, 16);
         static constexpr int counts[] = { 8, 16, 32, 64 };
         if (const auto* spec = module.find ("steps"))
             return counts[std::clamp ((int) std::lround (store.get (spec->id)), 0, 3)];
@@ -469,6 +494,35 @@ void Engine::runPatternCommand (const ModuleSpec& module, StepPattern& pattern, 
     const std::string idBase = module.name + (lane.empty() ? std::string() : "." + lane);
     view = View::module;
     viewModule = module.name;
+
+    if (key == "notes" && module.name == "arp")
+    {
+        // /arp notes 0 3 7 12 10 : la liste jouée, en demi-tons depuis la tonique.
+        if (tokens.size() >= 3)
+        {
+            std::vector<int> read;
+            bool ok = tokens.size() - 2 <= arpNotes.size();
+            for (size_t i = 2; i < tokens.size() && ok; ++i)
+            {
+                char* end = nullptr;
+                const long n = std::strtol (tokens[i].c_str(), &end, 10);
+                ok = end != tokens[i].c_str() && *end == '\0' && n >= -24 && n <= 36;
+                read.push_back ((int) n);
+            }
+            if (! ok)
+            {
+                say ("Notes: 1 to 16 values, semitones from the root (-24..+36), e.g. " + prefix + "notes 0 3 7 12 10");
+                return;
+            }
+            for (size_t i = 0; i < read.size(); ++i)
+                arpNotes[i].store (read[i]);
+            arpNoteCount.store ((int) read.size());
+            if (const auto* chord = module.find ("chord"))
+                setValue (*chord, chord->max, changes); // accord "notes"
+        }
+        say (prefix + "notes " + arpNotesText() + "   (chord: notes)");
+        return;
+    }
 
     if (key == "notes")
     {
@@ -560,6 +614,9 @@ void Engine::runPatternCommand (const ModuleSpec& module, StepPattern& pattern, 
         // Un motif de 8, 16, 32 ou 64 pas règle aussi la longueur.
         if (const auto* spec = module.find ("steps"); spec != nullptr && (read == 8 || read == 16 || read == 32 || read == 64))
             setValue (*spec, (float) (read == 8 ? 0 : read == 16 ? 1 : read == 32 ? 2 : 3), changes);
+        // /arp : la longueur du motif tapé devient la longueur (1 à 16 pas).
+        if (const auto* len = module.find ("len"); len != nullptr && read <= 16)
+            setValue (*len, (float) (read - 1), changes);
     }
 
     say (prefix + "seq " + lanePart + "→ " + pattern.toString (stepsFor (module, store)));
@@ -677,7 +734,7 @@ void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::
         return;
     }
 
-    if (key == "seq" || key == "step" || (key == "notes" && module.name == "bass"))
+    if (key == "seq" || key == "step" || (key == "notes" && (module.name == "bass" || module.name == "arp")))
     {
         if (auto* pattern = patternFor (module.name))
         {
@@ -799,6 +856,11 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
                 lines.push_back (text::padRight ("  step", 12) + text::padRight ("N [x|X|.]", 24) + "Set or toggle one step.");
                 if (module->name == "bass")
                     lines.push_back (text::padRight ("  notes", 12) + text::padRight ("0 0 7 0 12 …", 24) + "Pitch of each step, semitones.");
+                if (module->name == "arp")
+                {
+                    lines.push_back (text::padRight ("  notes", 12) + text::padRight ("0 3 7 12 10", 24) + "Your own notes (sets chord notes).");
+                    lines.push_back (text::padRight ("  MIDI", 12) + text::padRight ("play ext|mix", 24) + "ext: held notes, mix: transpose.");
+                }
             }
             lines.push_back ("");
             lines.push_back ("Example: /" + module->name + " " + module->params.front().key + " "
@@ -842,6 +904,7 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             bassPattern.clear();
             for (auto& lane : percPatterns)
                 lane.clear();
+            arpPattern.clear();
             for (const auto* name : { "bass" })
                 if (const auto* m = findModule (name); m != nullptr && followsKick (*m))
                     setValue (*m->find ("follow"), 0.0f, changes);
@@ -1125,7 +1188,7 @@ std::vector<std::string> Engine::complete (const std::string& line) const
             {
                 candidates.push_back ("seq");
                 candidates.push_back ("step");
-                if (module->name == "bass")
+                if (module->name == "bass" || module->name == "arp")
                     candidates.push_back ("notes");
             }
         }
@@ -1157,7 +1220,7 @@ std::vector<std::string> Engine::complete (const std::string& line) const
     }
     else if (text::lower (tokens[0]) == "/monit" && tokens.size() == 2)
     {
-        candidates = { "all", "spectrum", "scope", "out", "kick", "bass", "perc", "beat", "bar", "free", "freeze", "close" };
+        candidates = { "all", "spectrum", "scope", "out", "kick", "bass", "perc", "arp", "beat", "bar", "free", "freeze", "close" };
     }
     else if (text::lower (tokens[0]) == "/theme")
     {
@@ -1354,7 +1417,9 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
             {
                 // Grille du séquenceur : 16 pas par ligne, le pas joué entre < >.
                 const int steps = stepsFor (*module, store);
-                const int playing = module->name == "kick" ? host.kickStep : (module->name == "bass" ? host.bassStep : -1);
+                const int playing = module->name == "kick" ? host.kickStep
+                                  : module->name == "bass" ? host.bassStep
+                                  : module->name == "arp" ? host.arpStep : -1;
                 const bool follow = followsKick (*module);
                 const int kickSteps = stepsFor (*findModule ("kick"), store);
                 body.emplace_back();

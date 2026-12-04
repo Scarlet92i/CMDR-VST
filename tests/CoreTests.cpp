@@ -1,8 +1,10 @@
 // Tests automatiques du moteur de commandes (sans JUCE).
 // Lancer : ctest --test-dir build   (ou ./build/cmdr_tests)
+#include "../src/core/ArpNotes.h"
 #include "../src/core/Engine.h"
 #include "../src/core/Params.h"
 #include "../src/core/Text.h"
+#include "../src/dsp/Arp.h"
 #include "../src/dsp/Bass.h"
 #include "../src/dsp/Kick.h"
 #include "../src/dsp/Perc.h"
@@ -1106,6 +1108,184 @@ void testPercCommands()
     const auto c2 = e.complete ("/perc seq c");
     CHECK (std::find (c2.begin(), c2.end(), "/perc seq clap") != c2.end());
 }
+void testArpNotes()
+{
+    using namespace cmdr::arp;
+    int iv[16], seq[maxSequence];
+
+    const int minor = chordIntervals (0, iv);
+    CHECK (minor == 3 && iv[1] == 3 && iv[2] == 7);
+    int n = sequence (iv, minor, 2, Direction::up, seq);
+    CHECK (n == 6 && seq[0] == 0 && seq[3] == 12 && seq[5] == 19);
+    n = sequence (iv, minor, 2, Direction::down, seq);
+    CHECK (n == 6 && seq[0] == 19 && seq[5] == 0);
+    n = sequence (iv, minor, 1, Direction::updown, seq);
+    CHECK (n == 4 && seq[0] == 0 && seq[1] == 3 && seq[2] == 7 && seq[3] == 3);   // 0 3 7 3, sans répéter les bouts
+    CHECK (noteAt (seq, n, 5, Direction::updown) == 3);
+    CHECK (noteAt (seq, n, -1, Direction::updown) == 3);
+
+    // Random : toujours la même suite, et toutes les notes finissent par sortir.
+    n = sequence (iv, minor, 3, Direction::random, seq);
+    CHECK (n == 9);
+    bool seen[40] {};
+    for (long long i = 0; i < 200; ++i)
+    {
+        CHECK (noteAt (seq, n, i, Direction::random) == noteAt (seq, n, i, Direction::random));
+        seen[noteAt (seq, n, i, Direction::random)] = true;
+    }
+    CHECK (seen[0] && seen[31] && seen[19]);
+
+    // Notes jouées avant un pas, motif de 5 pas dont 3 jouent.
+    const bool played[5] = { true, false, true, true, false };
+    CHECK (playedBefore (0, played, 5) == 0);
+    CHECK (playedBefore (3, played, 5) == 2);
+    CHECK (playedBefore (5, played, 5) == 3);
+    CHECK (playedBefore (12, played, 5) == 6 + 1);
+    CHECK (playedBefore (-5, played, 5) == -3);
+    CHECK (stepsPerBeat (2) == 6);
+}
+
+void testArpSound()
+{
+    using A = cmdr::dsp::Arp;
+    constexpr double sr = 48000.0;
+    auto render = [] (const A::Settings& s, std::vector<A::Note> notes, int samples)
+    {
+        A a;
+        a.prepare (sr);
+        std::vector<float> l ((size_t) samples, 0.0f), r ((size_t) samples, 0.0f);
+        for (int start = 0; start < samples; start += 256)
+        {
+            const int n = std::min (256, samples - start);
+            std::vector<A::Note> in;
+            for (auto note : notes)
+                if (note.offset >= start && note.offset < start + n)
+                {
+                    note.offset -= start;
+                    in.push_back (note);
+                }
+            a.render (l.data() + start, r.data() + start, n, s, in.data(), (int) in.size());
+        }
+        return std::make_pair (l, r);
+    };
+    auto rms = [] (const std::vector<float>& x, int a, int b)
+    {
+        double sum = 0.0;
+        for (int i = a; i < b; ++i)
+            sum += (double) x[(size_t) i] * x[(size_t) i];
+        return std::sqrt (sum / std::max (1, b - a));
+    };
+
+    {
+        A::Settings s;
+        const auto [l, r] = render (s, { { 0, 57.0f, 1.0f, 4000 } }, 24000);
+        CHECK (rms (l, 200, 4000) > 0.02);
+        CHECK (rms (l, 12000, 24000) < 1.0e-4);           // silence après la note
+        // width : gauche et droite différentes, width 0 : identiques.
+        double diff = 0.0;
+        for (int i = 0; i < 4000; ++i)
+            diff += std::abs (l[(size_t) i] - r[(size_t) i]);
+        CHECK (diff > 1.0);
+        A::Settings mono;
+        mono.width = 0.0f;
+        const auto m = render (mono, { { 0, 57.0f, 1.0f, 4000 } }, 4800);
+        double monoDiff = 0.0;
+        for (int i = 0; i < 4000; ++i)
+            monoDiff += std::abs (m.first[(size_t) i] - m.second[(size_t) i]);
+        CHECK (monoDiff < 1.0e-3);
+    }
+
+    // Tout à fond, notes serrées, sweep extrême : fini et borné.
+    for (int w = 0; w < 3; ++w)
+    {
+        A::Settings s;
+        s.wave = (A::Wave) w; s.reso = 1.0f; s.envAmount = 1.0f; s.drive = 1.0f; s.cutoffHz = 12000.0f;
+        s.cutoffOctaves = 3.0f; s.glideMs = 300.0f; s.width = 1.0f; s.levelDb = 6.0f; s.decayMs = 10.0f;
+        std::vector<A::Note> notes;
+        for (int i = 0; i < 300; ++i)
+            notes.push_back ({ i * 160, 30.0f + (float) ((i * 5) % 70), 1.0f, 100 });
+        const auto [l, r] = render (s, notes, (int) sr);
+        bool ok = true;
+        for (size_t i = 0; i < l.size(); ++i)
+            ok = ok && std::isfinite (l[i]) && std::isfinite (r[i]) && std::abs (l[i]) < 4.0f && std::abs (r[i]) < 4.0f;
+        CHECK (ok);
+    }
+
+    // CPU : 10 s de doubles croches à 180 BPM.
+    {
+        A::Settings s;
+        std::vector<A::Note> notes;
+        const int step = (int) (sr * 60.0 / 180.0 / 4.0);
+        for (int i = 0; i * step < (int) sr * 10; ++i)
+            notes.push_back ({ i * step, 53.0f + (float) (i % 4) * 3.0f, 0.8f, step / 2 });
+        const auto t0 = std::chrono::steady_clock::now();
+        render (s, notes, (int) sr * 10);
+        const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
+        std::printf ("  /arp : 10 s de doubles croches en %.0f ms (%.2f %% d'un cœur)\n", seconds * 1000.0, seconds * 10.0);
+        CHECK (seconds < 0.5);
+    }
+}
+
+void testArpCommands()
+{
+    MapStore store;
+    cmdr::Engine e (store);
+    CHECK (e.arpPattern.toString (16) == "xxXxxxXxxxXxxxXx");
+    CHECK_NEAR (store.values["arp.key"], 0.0f);     // suit /bass
+    CHECK_NEAR (store.values["arp.len"], 15.0f);    // 16 pas
+
+    // Un motif de 7 pas règle la longueur à 7.
+    e.execute ("/arp seq x.xX.xx");
+    CHECK_NEAR (store.values["arp.len"], 6.0f);
+    CHECK (e.arpPattern.toString (7) == "x.xX.xx");
+    e.execute ("/arp len 12");
+    CHECK_NEAR (store.values["arp.len"], 11.0f);
+
+    // Notes perso : passent l'accord sur "notes".
+    e.execute ("/arp notes 0 3 7 12 10");
+    CHECK (e.arpNoteCount.load() == 5);
+    CHECK (e.arpNotes[4].load() == 10);
+    CHECK_NEAR (store.values["arp.chord"], 6.0f);
+    e.execute ("/arp notes 0 x");
+    CHECK (contains (lastMessage (e), "Notes:"));
+    CHECK (e.arpNoteCount.load() == 5);
+    e.execute ("/arp chord min7; /arp dir updown; /arp rate 1/16T; /arp key g");
+    CHECK_NEAR (store.values["arp.chord"], 1.0f);
+    CHECK_NEAR (store.values["arp.dir"], 2.0f);
+    CHECK_NEAR (store.values["arp.rate"], 2.0f);
+    CHECK_NEAR (store.values["arp.key"], 8.0f);
+    e.execute ("/bass key g#");   // choix en majuscules tapés en minuscules
+    CHECK_NEAR (store.values["bass.key"], 8.0f);
+
+    // Panneau : 20 réglages + 12 pas cliquables, tout tient sans débordement.
+    e.execute ("/arp");
+    cmdr::HostInfo host;
+    host.arpStep = 4;
+    const auto screen = e.render (host, {}, {}, 0.0);
+    CHECK (screen.hotspots.size() == 20 + 12);
+    bool playhead = false;
+    for (const auto& line : screen.lines)
+    {
+        CHECK (cmdr::text::displayLength (line) == cmdr::Screen::innerWidth + 2);
+        CHECK (line.find ("more line") == std::string::npos);
+        playhead = playhead || line.find ("<") != std::string::npos;
+    }
+    CHECK (playhead);
+
+    // Remises à zéro, /sherm in arp, /monit arp.
+    e.execute ("/seq clear");
+    CHECK (e.arpPattern.toString (8) == "........");
+    e.execute ("/arp reset");
+    CHECK (e.arpPattern.toString (16) == "xxXxxxXxxxXxxxXx");
+    CHECK (e.arpNoteCount.load() == 5);
+    CHECK_NEAR (store.values["arp.chord"], 0.0f);
+    e.execute ("/sherm in arp");
+    CHECK_NEAR (store.values["sherm.in"], 5.0f);
+    e.execute ("/monit arp");
+    CHECK (e.monit.source == 4);
+    const auto c = e.complete ("/arp no");
+    CHECK (std::find (c.begin(), c.end(), "/arp notes") != c.end());
+}
 } // namespace
 
 int main()
@@ -1125,6 +1305,9 @@ int main()
         { "bass (commandes)", testBassCommands },
         { "perc (son)", testPerc },
         { "perc (commandes)", testPercCommands },
+        { "arp (notes)", testArpNotes },
+        { "arp (son)", testArpSound },
+        { "arp (commandes)", testArpCommands },
         { "monit", testMonit },
     };
 

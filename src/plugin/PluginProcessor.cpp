@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "../core/ArpNotes.h"
 #include "../ui/PluginEditor.h"
 
 #include <algorithm>
@@ -116,6 +117,11 @@ void CmdrProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     bassBuffer.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     bass.prepare (sampleRate);
     perc.prepare (sampleRate);
+    arp.prepare (sampleRate);
+    arpLeft.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
+    arpRight.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
+    scratchRight.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
+    heldNotes.fill (false);
     percLeft.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     percRight.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     limiterEnvelope = 0.0f;
@@ -260,6 +266,89 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     std::sort (bassNotes, bassNotes + numBassNotes, [] (const auto& a, const auto& b) { return a.offset < b.offset; });
     std::sort (percHits, percHits + numPercHits, [] (const auto& a, const auto& b) { return a.offset < b.offset; });
 
+    // Notes MIDI tenues (pour /arp ext et mix).
+    for (const auto metadata : midi)
+    {
+        const auto& msg = metadata.getMessage();
+        if (msg.isNoteOn())
+            heldNotes[(size_t) msg.getNoteNumber()] = true;
+        else if (msg.isNoteOff())
+            heldNotes[(size_t) msg.getNoteNumber()] = false;
+        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+            heldNotes.fill (false);
+    }
+
+    // /arp : pas calés sur Ableton, longueur libre (1 à 16) → le motif se décale
+    // sur la mesure. Les notes viennent de l'accord, de /arp notes ou des notes tenues.
+    dsp::Arp::Note arpNotesBuf[64];
+    int numArpNotes = 0;
+    int currentArpStep = -1;
+    const int arpMode = (int) std::lround (value ("arp.play")); // 0 int, 1 ext, 2 mix
+    if (! paused && transport.hasPosition && transport.bpm > 0.0)
+    {
+        const int spb = arp::stepsPerBeat ((int) std::lround (value ("arp.rate")));
+        const double arpStepSamples = getSampleRate() * 60.0 / bpm / spb;
+        const int len = juce::jlimit (1, 16, (int) std::lround (value ("arp.len")) + 1);
+        bool played[16];
+        for (int i = 0; i < len; ++i)
+            played[i] = engine.arpPattern.get (i) != StepPattern::off;
+
+        int lowestHeld = -1, intervals[16], count = 0;
+        for (int note = 0; note < 128; ++note)
+            if (heldNotes[(size_t) note])
+            {
+                if (lowestHeld < 0)
+                    lowestHeld = note;
+                if (count < 16)
+                    intervals[count++] = note - lowestHeld;
+            }
+
+        const int keyChoice = (int) std::lround (value ("arp.key"));
+        const int key = keyChoice == 0 ? (int) std::lround (value ("bass.key")) : keyChoice - 1;
+        int root = 12 * ((int) std::lround (value ("arp.oct")) + 2) + key;
+        const int chord = (int) std::lround (value ("arp.chord"));
+        if (arpMode == 1)
+            root = lowestHeld; // ext : on arpège les notes tenues
+        else
+        {
+            if (arpMode == 2 && lowestHeld >= 0)
+                root = lowestHeld; // mix : la note tenue transpose l'accord
+            if (chord >= 6)
+            {
+                count = juce::jlimit (1, 16, engine.arpNoteCount.load());
+                for (int i = 0; i < count; ++i)
+                    intervals[i] = engine.arpNotes[(size_t) i].load();
+            }
+            else
+                count = arp::chordIntervals (chord, intervals);
+        }
+
+        const auto dir = (arp::Direction) juce::jlimit (0, 3, (int) std::lround (value ("arp.dir")));
+        int seq[arp::maxSequence];
+        const int seqLength = arp::sequence (intervals, count, (int) std::lround (value ("arp.range")) + 1, dir, seq);
+        const int gate = std::max (1, (int) (arpStepSamples * value ("arp.gate") * 0.01));
+
+        const double startStep = transport.ppq * spb;
+        const double endStep = startStep + (double) n / arpStepSamples;
+        const auto first = (long long) std::floor (startStep);
+        currentArpStep = (int) (((first % len) + len) % len);
+        if (root >= 0)
+        {
+            for (auto k = (long long) std::ceil (startStep - 1.0e-9); (double) k < endStep && numArpNotes < 64; ++k)
+            {
+                const int cellIndex = (int) (((k % len) + len) % len);
+                const auto cell = engine.arpPattern.get (cellIndex);
+                if (cell == StepPattern::off)
+                    continue;
+                const int offset = juce::jlimit (0, n - 1, (int) std::lround (((double) k - startStep) * arpStepSamples));
+                const int note = root + arp::noteAt (seq, seqLength, arp::playedBefore (k, played, len), dir);
+                arpNotesBuf[numArpNotes++] = { offset, (float) juce::jlimit (0, 127, note),
+                                               cell == StepPattern::accent ? 1.0f : 0.8f, gate };
+            }
+        }
+    }
+    arpStep.store (currentArpStep);
+
     // /kick
     dsp::Kick::Settings ks;
     ks.pitchHz = value ("kick.pitch");
@@ -333,43 +422,76 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     if (monitOn && monitSource == 3)
         monitPush (percLeft.data(), percRight.data());
 
-    // /sherm in : all, kick, tone (notes MIDI) ou bass passent dans /sherm,
-    // le reste est ajouté sans traitement.
-    const int shermInput = juce::jlimit (0, 4, (int) std::lround (value ("sherm.in")));
-    auto addPerc = [&]
+    // /arp (stéréo).
+    dsp::Arp::Settings as;
+    as.wave = (dsp::Arp::Wave) juce::jlimit (0, 2, (int) std::lround (value ("arp.wave")));
+    as.cutoffHz = value ("arp.cut");
+    as.reso = value ("arp.reso") * 0.01f;
+    as.envAmount = value ("arp.env") * 0.01f;
+    as.decayMs = value ("arp.decay");
+    as.drive = value ("arp.drive") * 0.01f;
+    as.glideMs = value ("arp.glide");
+    as.width = value ("arp.width") * 0.01f;
+    as.levelDb = value ("arp.level");
+    if (transport.hasPosition)
     {
-        buffer.addFrom (0, 0, percLeft.data(), n);
-        if (buffer.getNumChannels() > 1)
-            buffer.addFrom (1, 0, percRight.data(), n);
-    };
-    auto addMono = [&] (const std::vector<float>& v)
+        // sweep : le filtre respire sur 1 à 16 mesures, calé sur le tempo.
+        static constexpr double barChoices[] = { 1.0, 2.0, 4.0, 8.0, 16.0 };
+        const double bars = barChoices[juce::jlimit (0, 4, (int) std::lround (value ("arp.bars")))];
+        as.cutoffOctaves = value ("arp.sweep") * 0.03f
+                         * (float) std::sin (juce::MathConstants<double>::twoPi * transport.ppq / (bars * 4.0));
+    }
+    prepareMono (arpLeft);
+    prepareMono (arpRight);
+    arp.render (arpLeft.data(), arpRight.data(), n, as, arpNotesBuf, numArpNotes);
+    if (monitOn && monitSource == 4)
+        monitPush (arpLeft.data(), arpRight.data());
+
+    // /sherm in : all (0), kick (1), tone = notes MIDI (2), bass (3), perc (4), arp (5).
+    // Ce qui ne passe pas dans /sherm est ajouté sans traitement.
+    const int shermInput = juce::jlimit (0, 5, (int) std::lround (value ("sherm.in")));
+    struct Source { const float* left; const float* right; };
+    const Source sources[] = { { kickBuffer.data(), kickBuffer.data() }, { bassBuffer.data(), bassBuffer.data() },
+                               { percLeft.data(), percRight.data() }, { arpLeft.data(), arpRight.data() } };
+    const int single = shermInput == 1 ? 0 : shermInput == 3 ? 1 : shermInput == 4 ? 2 : shermInput == 5 ? 3 : -1;
+    auto addSources = [&] (int except)
     {
-        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
-            buffer.addFrom (ch, 0, v.data(), n);
+        for (int i = 0; i < 4; ++i)
+        {
+            if (i == except)
+                continue;
+            buffer.addFrom (0, 0, sources[i].left, n);
+            if (buffer.getNumChannels() > 1)
+                buffer.addFrom (1, 0, sources[i].right, n);
+        }
     };
     if (shermInput == 0)
-    {
-        addMono (kickBuffer);
-        addMono (bassBuffer);
-        addPerc();
-    }
+        addSources (-1);
 
     // Enveloppe de /sherm relancée par les déclenchements de ce qui y passe.
-    int triggers[192];
+    int triggers[256];
     int numTriggers = 0;
+    auto addTrigger = [&] (int offset)
+    {
+        if (numTriggers < 256)
+            triggers[numTriggers++] = offset;
+    };
     if (shermInput == 0 || shermInput == 2)
         for (const auto metadata : midi)
-            if (metadata.getMessage().isNoteOn() && numTriggers < 64)
-                triggers[numTriggers++] = metadata.samplePosition;
+            if (metadata.getMessage().isNoteOn())
+                addTrigger (metadata.samplePosition);
     if (shermInput == 0 || shermInput == 1)
         for (int h = 0; h < numHits; ++h)
-            triggers[numTriggers++] = hits[h].offset;
+            addTrigger (hits[h].offset);
     if (shermInput == 0 || shermInput == 3)
         for (int b = 0; b < numBassNotes; ++b)
-            triggers[numTriggers++] = bassNotes[b].offset;
+            addTrigger (bassNotes[b].offset);
     if (shermInput == 4)
-        for (int h = 0; h < numPercHits && numTriggers < 192; ++h)
-            triggers[numTriggers++] = percHits[h].offset;
+        for (int h = 0; h < numPercHits; ++h)
+            addTrigger (percHits[h].offset);
+    if (shermInput == 5)
+        for (int a = 0; a < numArpNotes; ++a)
+            addTrigger (arpNotesBuf[a].offset);
     std::sort (triggers, triggers + numTriggers);
 
     const auto mode = [] (float v) { return (dsp::Sherm::Mode) juce::jlimit (0, 3, (int) std::lround (v)); };
@@ -399,29 +521,23 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     if ((int) scratch.size() < n)
         scratch.resize ((size_t) n);
+    if ((int) scratchRight.size() < n)
+        scratchRight.resize ((size_t) n);
 
-    if (shermInput == 4)
+    if (single >= 0)
     {
-        // Seulement /perc dans /sherm (déjà stéréo), puis le reste.
-        sherm.process (percLeft.data(), percRight.data(), n, sh, transport, triggers, numTriggers);
-        addPerc();
-        addMono (kickBuffer);
-        addMono (bassBuffer);
-    }
-    else if (shermInput == 1 || shermInput == 3)
-    {
-        // Une seule source (kick ou basse) passe dans /sherm, puis rejoint le reste.
-        auto& source = shermInput == 1 ? kickBuffer : bassBuffer;
-        std::copy (source.begin(), source.begin() + n, scratch.begin());
-        sherm.process (source.data(), scratch.data(), n, sh, transport, triggers, numTriggers);
-        buffer.addFrom (0, 0, source.data(), n);
+        // Une seule source passe dans /sherm, puis rejoint le reste.
+        std::copy (sources[single].left, sources[single].left + n, scratch.begin());
+        std::copy (sources[single].right, sources[single].right + n, scratchRight.begin());
+        sherm.process (scratch.data(), scratchRight.data(), n, sh, transport, triggers, numTriggers);
+        buffer.addFrom (0, 0, scratch.data(), n);
         if (buffer.getNumChannels() > 1)
-            buffer.addFrom (1, 0, scratch.data(), n);
-        addMono (shermInput == 1 ? bassBuffer : kickBuffer);
-        addPerc();
+            buffer.addFrom (1, 0, scratchRight.data(), n);
+        addSources (single);
     }
     else
     {
+        // Tout (ou seulement les notes MIDI de /tone) passe dans /sherm.
         float* left = buffer.getWritePointer (0);
         float* right = scratch.data();
         if (buffer.getNumChannels() > 1)
@@ -430,11 +546,7 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             std::copy (left, left + n, scratch.begin());
         sherm.process (left, right, n, sh, transport, triggers, numTriggers);
         if (shermInput == 2)
-        {
-            addMono (kickBuffer);
-            addMono (bassBuffer);
-            addPerc();
-        }
+            addSources (-1);
     }
 
     buffer.applyGain (juce::Decibels::decibelsToGain (value ("out.gain"), -60.0f));
@@ -494,6 +606,7 @@ HostInfo CmdrProcessor::getHostInfo() const
     info.kickStep = kickStep.load();
     info.bassStep = bassStep.load();
     info.percStep = percStep.load();
+    info.arpStep = arpStep.load();
     info.paused = engine.paused.load();
     return info;
 }
@@ -520,6 +633,8 @@ void CmdrProcessor::getStateInformation (juce::MemoryBlock& destData)
     for (int lane = 0; lane < Engine::percLanes; ++lane)
         tree.setProperty (juce::String ("perc_") + Engine::percLaneNames[lane],
                           juce::String (engine.percPatterns[(size_t) lane].toString (StepPattern::maxSteps)), nullptr);
+    tree.setProperty ("arpPattern", juce::String (engine.arpPattern.toString (16)), nullptr);
+    tree.setProperty ("arpNotes", juce::String (engine.arpNotesText()), nullptr);
     tree.setProperty ("bassNotes", juce::String (engine.bassNotesText (StepPattern::maxSteps)), nullptr);
 
     if (auto xml = tree.createXml())
@@ -548,12 +663,23 @@ void CmdrProcessor::setStateInformation (const void* data, int sizeInBytes)
     engine.monitOpen = (bool) tree.getProperty ("monitOpen", false);
     engine.monit.mode = (MonitorView::Mode) juce::jlimit (0, 2, (int) tree.getProperty ("monitMode", 0));
     engine.monit.length = (MonitorAnalyzer::ScopeLength) juce::jlimit (0, 2, (int) tree.getProperty ("monitLength", 0));
-    engine.monit.source = juce::jlimit (0, 3, (int) tree.getProperty ("monitSource", 0));
+    engine.monit.source = juce::jlimit (0, 4, (int) tree.getProperty ("monitSource", 0));
     if (tree.hasProperty ("kickPattern"))
         engine.kickPattern.parse (tree.getProperty ("kickPattern").toString().toStdString());
     for (int lane = 0; lane < Engine::percLanes; ++lane)
         if (const auto key = juce::Identifier (juce::String ("perc_") + Engine::percLaneNames[lane]); tree.hasProperty (key))
             engine.percPatterns[(size_t) lane].parse (tree.getProperty (key).toString().toStdString());
+    if (tree.hasProperty ("arpPattern"))
+        engine.arpPattern.parse (tree.getProperty ("arpPattern").toString().toStdString());
+    if (tree.hasProperty ("arpNotes"))
+    {
+        int count = 0;
+        for (const auto& v : juce::StringArray::fromTokens (tree.getProperty ("arpNotes").toString(), " ", {}))
+            if (count < 16 && v.isNotEmpty())
+                engine.arpNotes[(size_t) count++].store (v.getIntValue());
+        if (count > 0)
+            engine.arpNoteCount.store (count);
+    }
     if (tree.hasProperty ("bassPattern"))
         engine.bassPattern.parse (tree.getProperty ("bassPattern").toString().toStdString());
     if (tree.hasProperty ("bassNotes"))

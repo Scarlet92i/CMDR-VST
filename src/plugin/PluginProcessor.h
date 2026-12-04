@@ -4,6 +4,7 @@
 
 #include "../core/Engine.h"
 #include "ToneSynth.h"
+#include "../dsp/Arp.h"
 #include "../dsp/Bass.h"
 #include "../dsp/Kick.h"
 #include "../dsp/Perc.h"
@@ -94,6 +95,10 @@ private:
     dsp::Perc::Settings percSettings;
     std::vector<float> percLeft, percRight;
     std::atomic<int> percStep { -1 };
+    dsp::Arp arp;
+    std::vector<float> arpLeft, arpRight, scratchRight;
+    std::atomic<int> arpStep { -1 };
+    std::array<bool, 128> heldNotes {};   // notes MIDI tenues (pour /arp ext|mix)
     std::atomic<int> kickStep { -1 };
     dsp::Sherm sherm;
     std::vector<float> scratch;
