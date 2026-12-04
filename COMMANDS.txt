@@ -1,4 +1,4 @@
-CMDR v0.6 - command reference
+CMDR v0.7 - command reference
 =============================
 
 Click in the "cmdr>" line and type. The "/" is added for you.
@@ -19,8 +19,8 @@ With the mouse: drag a knob up/down (Shift = fine), wheel to nudge,
 double-click to reset, click a selector to switch, click a step to
 toggle it (rest > hit > accent). Hover a knob to see its command.
 
-SEQUENCERS (/kick, /bass, /perc)
---------------------------------
+SEQUENCERS (/kick, /bass, /perc, /arp)
+--------------------------------------
 Steps are sixteenth notes locked to Ableton. They run while Ableton plays.
   /kick seq x...X...x..xx...    write a pattern: x hit, X accent, . rest
   /kick seq 4                   four on the floor
@@ -39,6 +39,10 @@ Steps are sixteenth notes locked to Ableton. They run while Ableton plays.
   /perc step clap 5 X           one step of one lane
   /perc seq clear|reset|random  every perc lane at once
   /perc swing 30                delays every other step (0..75 %)
+  /arp seq xxXx.xX              /arp: the pattern length (1-16) sets the loop length,
+                                7 steps against a 16-step bar keeps shifting
+  /arp notes 0 3 7 12 10        your own notes (semitones from the root), chord = notes
+  /arp chord min7               back to a chord: minor min7 5th sus dim phryg
   /seq clear                    empty every sequence
   /seq reset                    restore every original sequence
 
@@ -48,7 +52,7 @@ MONITOR WINDOW
   /monit all                spectrum + scope
   /monit spectrum           spectrum only
   /monit scope              scope only
-  /monit out|kick|bass|perc what to look at (modules alone: before /sherm)
+  /monit out|kick|bass|perc|arp  what to look at (modules alone: before /sherm)
   /monit beat|bar|free      scope length, locked to the tempo or free
   /monit freeze             hold the picture (again to resume)
   /monit close              close the window
@@ -71,7 +75,7 @@ GENERAL
 
 MODULES AND SETTINGS
 --------------------
-Signal path: /kick, /bass and /perc -> /sherm -> /out -> safety limiter.
+Signal path: /kick, /bass, /perc and /arp -> /sherm -> /out -> safety limiter.
 
 /perc shows the shared knobs, then the knobs of one voice:
   /perc tom                 show the tom's knobs
@@ -79,6 +83,10 @@ Signal path: /kick, /bass and /perc -> /sherm -> /out -> safety limiter.
   /perc metal decay 30      set another voice directly
   dirt = saturation then wavefolding per voice; drive and crush act on all of /perc.
   MIDI (play ext|mix): C, C#, D, D# in any octave = metal, ring, tom, clap.
+
+/arp plays a chord in the key of /bass (key bass) unless you pick a key.
+  play int = the chord or your notes; ext = arpeggiates the MIDI notes you hold;
+  mix = the held MIDI note transposes the chord. sweep moves the filter over 1-16 bars.
 
 /kick  -  Fat distorted kick with a step sequencer.
   pitch     30 Hz .. 120 Hz            default 48 Hz      Final pitch of the body.
@@ -143,6 +151,28 @@ Signal path: /kick, /bass and /perc -> /sherm -> /out -> safety limiter.
   clap.level -60.0 dB .. 6.0 dB         default -14.0 dB   Volume of the clap.
   clap.pan  -100% .. 100%              default 10%        Left (-100) to right (+100).
 
+/arp  -  Hypnotic acid arpeggio, free length 1-16 steps.
+  key       bass|C|C#|D|D#|E|F|F#|G|G#|A|A#|B default bass       Key; bass = same key as /bass.
+  oct       1|2|3|4|5                  default 3          Octave of the root note.
+  chord     minor|min7|5th|sus|dim|phryg|notes default minor      Chord, or notes = /arp notes list.
+  range     1|2|3                      default 2          Octaves covered by the arpeggio.
+  dir       up|down|updown|random      default up         Direction of the arpeggio.
+  rate      1/8|1/16|1/16T|1/32        default 1/16       Step length.
+  len       1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16 default 16         Pattern length in steps (1-16).
+  wave      saw|square|pulse           default saw        Saw, square or thin pulse.
+  cut       80 Hz .. 12.00 kHz         default 900 Hz     Low-pass filter cutoff.
+  reso      0% .. 100%                 default 60%        Filter resonance.
+  env       0% .. 100%                 default 50%        Filter snap on each note.
+  decay     10 ms .. 1.00 s            default 150 ms     Length of the filter snap.
+  drive     0% .. 100%                 default 30%        Saturation.
+  glide     0.0 ms .. 300 ms           default 0.0 ms     Slide between notes.
+  width     0% .. 100%                 default 40%        Detune and stereo width.
+  gate      10% .. 100%                default 50%        Note length, % of a step.
+  sweep     0% .. 100%                 default 0%         Slow filter movement, +/- 3 octaves.
+  bars      1|2|4|8|16                 default 4          Length of one sweep cycle in bars.
+  level     -60.0 dB .. 6.0 dB         default -10.0 dB   Arpeggio volume.
+  play      int|ext|mix                default int        Chord, held MIDI notes, or MIDI transposes.
+
 /sherm  -  Screaming filters, drive, fold, ring, crush.
   drive     0% .. 100%                 default 25%        Input saturation.
   fold      0% .. 100%                 default 0%         Wavefolder.
@@ -166,7 +196,7 @@ Signal path: /kick, /bass and /perc -> /sherm -> /out -> safety limiter.
   rate      0.05 Hz .. 30 Hz           default 1.0 Hz     LFO speed when sync is off.
   sync      off|1/1|1/2|1/4|1/8|1/16   default off        LFO locked to the tempo.
   shape     sine|tri|saw|square|random default sine       LFO waveform.
-  in        all|kick|tone|bass|perc    default all        What goes through sherm (tone = MIDI notes).
+  in        all|kick|tone|bass|perc|arp default all        What goes through sherm (tone = MIDI notes).
 
 /out  -  Instance output level, before the safety limiter.
   gain      -60.0 dB .. 6.0 dB         default 0.0 dB     Output gain.

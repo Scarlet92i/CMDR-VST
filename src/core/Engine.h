@@ -28,6 +28,7 @@ struct HostInfo
     int kickStep = -1;    // pas joué par le séquenceur de /kick, -1 = arrêté
     int bassStep = -1;
     int percStep = -1;
+    int arpStep = -1;
     bool paused = false;  // CMDR en pause (/stop)
 };
 
@@ -111,6 +112,11 @@ public:
     static const char* const percLaneNames[percLanes];
     std::array<StepPattern, percLanes> percPatterns;
     static int percLaneIndex (const std::string& name); // -1 si inconnu
+    // /arp : motif (1 à 16 pas) et liste de notes tapée avec /arp notes.
+    StepPattern arpPattern;
+    std::array<std::atomic<int>, 16> arpNotes;
+    std::atomic<int> arpNoteCount { 0 };
+    std::string arpNotesText() const;
     // Hauteur de chaque pas de /bass, en demi-tons par rapport à la tonalité.
     std::array<std::atomic<int>, StepPattern::maxSteps> bassNotes;
 

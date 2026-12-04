@@ -175,6 +175,41 @@ namespace
         }
         modules.push_back (perc);
 
+        // /arp : arpège hypnotique façon acid, tonalité calée sur /bass par défaut.
+        ModuleSpec arp;
+        arp.name = "arp";
+        arp.title = "ARPEGGIO";
+        arp.help = "Hypnotic acid arpeggio, free length 1-16 steps.";
+        {
+            std::vector<std::string> keys { "bass", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+            std::vector<std::string> lengths;
+            for (int i = 1; i <= 16; ++i)
+                lengths.push_back (std::to_string (i));
+            arp.params = {
+                choice ("arp", "key", "KEY", "Key; bass = same key as /bass.", keys, 0),
+                choice ("arp", "oct", "OCTAVE", "Octave of the root note.", { "1", "2", "3", "4", "5" }, 2),
+                choice ("arp", "chord", "CHORD", "Chord, or notes = /arp notes list.", { "minor", "min7", "5th", "sus", "dim", "phryg", "notes" }, 0),
+                choice ("arp", "range", "RANGE", "Octaves covered by the arpeggio.", { "1", "2", "3" }, 1),
+                choice ("arp", "dir", "DIR", "Direction of the arpeggio.", { "up", "down", "updown", "random" }, 0),
+                choice ("arp", "rate", "RATE", "Step length.", { "1/8", "1/16", "1/16T", "1/32" }, 1),
+                choice ("arp", "len", "LENGTH", "Pattern length in steps (1-16).", lengths, 15),
+                choice ("arp", "wave", "WAVE", "Saw, square or thin pulse.", { "saw", "square", "pulse" }, 0),
+                param ("arp", "cut", "CUTOFF", "Low-pass filter cutoff.", Unit::hertz, 80.0f, 12000.0f, 900.0f, true),
+                param ("arp", "reso", "RESO", "Filter resonance.", Unit::percent, 0.0f, 100.0f, 60.0f),
+                param ("arp", "env", "ENV", "Filter snap on each note.", Unit::percent, 0.0f, 100.0f, 50.0f),
+                param ("arp", "decay", "DECAY", "Length of the filter snap.", Unit::milliseconds, 10.0f, 1000.0f, 150.0f, true),
+                param ("arp", "drive", "DRIVE", "Saturation.", Unit::percent, 0.0f, 100.0f, 30.0f),
+                param ("arp", "glide", "GLIDE", "Slide between notes.", Unit::milliseconds, 0.0f, 300.0f, 0.0f),
+                param ("arp", "width", "WIDTH", "Detune and stereo width.", Unit::percent, 0.0f, 100.0f, 40.0f),
+                param ("arp", "gate", "GATE", "Note length, % of a step.", Unit::percent, 10.0f, 100.0f, 50.0f),
+                param ("arp", "sweep", "SWEEP", "Slow filter movement, +/- 3 octaves.", Unit::percent, 0.0f, 100.0f, 0.0f),
+                choice ("arp", "bars", "BARS", "Length of one sweep cycle in bars.", { "1", "2", "4", "8", "16" }, 2),
+                param ("arp", "level", "LEVEL", "Arpeggio volume.", Unit::decibels, -60.0f, 6.0f, -10.0f),
+                choice ("arp", "play", "PLAY", "Chord, held MIDI notes, or MIDI transposes.", { "int", "ext", "mix" }, 0),
+            };
+        }
+        modules.push_back (arp);
+
         // /sherm : filtres + saturation façon filterbank analogique.
         // L'ordre des réglages suit le panneau : caractère, filtres, enveloppe, LFO.
         ModuleSpec sherm;
@@ -208,7 +243,7 @@ namespace
             choice ("sherm", "sync", "SYNC", "LFO locked to the tempo.", { "off", "1/1", "1/2", "1/4", "1/8", "1/16" }, 0),
             choice ("sherm", "shape", "SHAPE", "LFO waveform.", { "sine", "tri", "saw", "square", "random" }, 0),
             // Ajouter les prochains modules à la fin de la liste (les projets enregistrés restent valides).
-            choice ("sherm", "in", "INPUT", "What goes through sherm.", { "all", "kick", "tone", "bass", "perc" }, 0),
+            choice ("sherm", "in", "INPUT", "What goes through sherm.", { "all", "kick", "tone", "bass", "perc", "arp" }, 0),
         };
         modules.push_back (sherm);
 
@@ -357,7 +392,7 @@ ParsedValue parseValue (const ParamSpec& spec, const std::string& rawToken, floa
         const auto wanted = text::lower (token);
         for (size_t i = 0; i < spec.choices.size(); ++i)
         {
-            if (spec.choices[i] == wanted)
+            if (text::lower (spec.choices[i]) == wanted)
             {
                 out.ok = true;
                 out.value = (float) i;
