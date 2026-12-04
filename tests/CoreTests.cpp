@@ -911,7 +911,7 @@ void testMonit()
     e.execute ("/monit spectrum");
     CHECK (e.monit.mode == cmdr::MonitorView::Mode::spectrum);
     e.execute ("/monit banana");
-    CHECK (contains (lastMessage (e), "/monit [all"));
+    CHECK (contains (lastMessage (e), "/monit all|spectrum"));
     e.execute ("/monit close");
     CHECK (! e.monitOpen);
     e.execute ("monit out");
