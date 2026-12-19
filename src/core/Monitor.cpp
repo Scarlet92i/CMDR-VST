@@ -298,6 +298,7 @@ const char* monitorSourceName (int source)
         case 1: return "kick";
         case 2: return "bass";
         case 3: return "perc";
+        case 4: return "arp";
         default: return "out";
     }
 }

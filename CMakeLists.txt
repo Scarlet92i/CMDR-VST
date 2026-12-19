@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(CMDR VERSION 0.6.0 LANGUAGES C CXX)
+project(CMDR VERSION 0.8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,9 +18,12 @@ add_library(cmdr_core STATIC
     src/core/Text.cpp
     src/core/Params.cpp
     src/core/Engine.cpp
+    src/core/ArpNotes.cpp
     src/core/Monitor.cpp
     src/core/Pattern.cpp
+    src/dsp/Arp.cpp
     src/dsp/Bass.cpp
+    src/dsp/FxRack.cpp
     src/dsp/Kick.cpp
     src/dsp/Perc.cpp
     src/dsp/Sherm.cpp)
@@ -67,6 +70,48 @@ if(CMDR_BUILD_PLUGIN)
         set(CMDR_FORMATS VST3 Standalone)
     endif()
 
+    # Police et dessins ASCII intégrés au plugin.
+    # Un .txt ajouté dans ascii/ est pris en compte à la compilation suivante.
+    file(GLOB CMDR_ASCII_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ascii/*.txt")
+    juce_add_binary_data(cmdr_assets
+        HEADER_NAME CmdrAssets.h
+        NAMESPACE CmdrAssets
+        SOURCES
+            resources/fonts/DejaVuSansMono.ttf
+            ${CMDR_ASCII_FILES})
+
+    # Réglages communs aux deux plugins : CMDR (instrument) et CMDR FX (effet audio).
+    function(cmdr_plugin_setup target fx_build)
+        target_sources(${target} PRIVATE
+            src/plugin/PluginProcessor.cpp
+            src/plugin/ToneSynth.cpp
+            src/ui/PluginEditor.cpp
+            src/ui/AsciiArt.cpp
+            src/ui/MonitorWindow.cpp)
+
+        target_compile_definitions(${target} PUBLIC
+            CMDR_FX_BUILD=${fx_build}
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+            JUCE_VST3_CAN_REPLACE_VST2=0)
+
+        if(MSVC)
+            target_compile_options(${target} PRIVATE /utf-8)
+        endif()
+
+        target_link_libraries(${target}
+            PRIVATE
+                cmdr_core
+                cmdr_assets
+                juce::juce_audio_utils
+                juce::juce_dsp
+            PUBLIC
+                juce::juce_recommended_config_flags
+                juce::juce_recommended_lto_flags
+                juce::juce_recommended_warning_flags)
+    endfunction()
+
+    # CMDR : l'instrument (générateurs + /sherm + /fx).
     juce_add_plugin(CMDR
         PRODUCT_NAME "CMDR"
         COMPANY_NAME "CMDR"
@@ -81,43 +126,25 @@ if(CMDR_BUILD_PLUGIN)
         EDITOR_WANTS_KEYBOARD_FOCUS TRUE
         VST3_CATEGORIES Instrument Synth
         COPY_PLUGIN_AFTER_BUILD FALSE)
+    cmdr_plugin_setup(CMDR 0)
 
-    # Police et dessins ASCII intégrés au plugin.
-    # Un .txt ajouté dans ascii/ est pris en compte à la compilation suivante.
-    file(GLOB CMDR_ASCII_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ascii/*.txt")
-    juce_add_binary_data(cmdr_assets
-        HEADER_NAME CmdrAssets.h
-        NAMESPACE CmdrAssets
-        SOURCES
-            resources/fonts/DejaVuSansMono.ttf
-            ${CMDR_ASCII_FILES})
-
-    target_sources(CMDR PRIVATE
-        src/plugin/PluginProcessor.cpp
-        src/plugin/ToneSynth.cpp
-        src/ui/PluginEditor.cpp
-        src/ui/AsciiArt.cpp
-        src/ui/MonitorWindow.cpp)
-
-    target_compile_definitions(CMDR PUBLIC
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-        JUCE_VST3_CAN_REPLACE_VST2=0)
-
-    if(MSVC)
-        target_compile_options(CMDR PRIVATE /utf-8)
-    endif()
-
-    target_link_libraries(CMDR
-        PRIVATE
-            cmdr_core
-            cmdr_assets
-            juce::juce_audio_utils
-            juce::juce_dsp
-        PUBLIC
-            juce::juce_recommended_config_flags
-            juce::juce_recommended_lto_flags
-            juce::juce_recommended_warning_flags)
+    # CMDR FX : effet audio, à poser après n'importe quelle source (/sherm + /fx).
+    juce_add_plugin(CMDR_FX
+        PRODUCT_NAME "CMDR FX"
+        COMPANY_NAME "CMDR"
+        BUNDLE_ID "fr.cmdr.cmdrfx"
+        PLUGIN_MANUFACTURER_CODE Cmdr
+        PLUGIN_CODE CmFx
+        FORMATS ${CMDR_FORMATS}
+        IS_SYNTH FALSE
+        NEEDS_MIDI_INPUT FALSE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+        VST3_CATEGORIES Fx Distortion
+        AU_MAIN_TYPE kAudioUnitType_Effect
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+    cmdr_plugin_setup(CMDR_FX 1)
 endif()
 
 # Outil de développement : captures d'écran et extraits audio sans DAW.

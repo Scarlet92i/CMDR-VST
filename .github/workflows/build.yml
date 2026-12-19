@@ -36,12 +36,13 @@ jobs:
       - name: Configuration
         run: cmake -S . -B build -A x64 -DCMDR_BUILD_TESTS=OFF
       - name: Compilation
-        run: cmake --build build --config Release --target CMDR_VST3 CMDR_Standalone --parallel
+        run: cmake --build build --config Release --target CMDR_VST3 CMDR_Standalone CMDR_FX_VST3 --parallel
       - name: Préparation du paquet
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path package | Out-Null
           Copy-Item -Recurse build/CMDR_artefacts/Release/VST3/CMDR.vst3 package/
+          Copy-Item -Recurse "build/CMDR_FX_artefacts/Release/VST3/CMDR FX.vst3" package/
           Copy-Item build/CMDR_artefacts/Release/Standalone/CMDR.exe package/
           Copy-Item INSTALLATION.txt package/
           Copy-Item COMMANDS.txt package/
@@ -74,7 +75,7 @@ jobs:
           cmake -S . -B build -DCMDR_BUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
           "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
       - name: Compilation
-        run: cmake --build build --config Release --target CMDR_VST3 CMDR_AU CMDR_Standalone --parallel
+        run: cmake --build build --config Release --target CMDR_VST3 CMDR_AU CMDR_Standalone CMDR_FX_VST3 CMDR_FX_AU --parallel
       - name: Préparation du paquet
         # Pas de certificat Apple : signature « ad hoc », suffisante pour un test
         # (voir INSTALLATION-mac.txt pour lever le blocage de Gatekeeper).
@@ -83,7 +84,9 @@ jobs:
           cp -R build/CMDR_artefacts/Release/VST3/CMDR.vst3 package/CMDR/
           cp -R build/CMDR_artefacts/Release/AU/CMDR.component package/CMDR/
           cp -R build/CMDR_artefacts/Release/Standalone/CMDR.app package/CMDR/
-          for b in package/CMDR/CMDR.vst3 package/CMDR/CMDR.component package/CMDR/CMDR.app; do
+          cp -R "build/CMDR_FX_artefacts/Release/VST3/CMDR FX.vst3" package/CMDR/
+          cp -R "build/CMDR_FX_artefacts/Release/AU/CMDR FX.component" package/CMDR/
+          for b in package/CMDR/CMDR.vst3 package/CMDR/CMDR.component package/CMDR/CMDR.app "package/CMDR/CMDR FX.vst3" "package/CMDR/CMDR FX.component"; do
             codesign --force --deep --sign - "$b"
           done
           cp INSTALLATION-mac.txt COMMANDS.txt package/CMDR/

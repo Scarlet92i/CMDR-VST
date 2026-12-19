@@ -1,5 +1,47 @@
 # Changelog
 
+## v0.8.0 — /fx and CMDR FX
+
+A rack of ten effects, laid out like the FX page of a synth: the chain on the left, the chosen effect on the right.
+It sits after `/sherm`, before `/out` and the safety limiter. Every effect starts off.
+
+- `harm`: makes harmonics in a band you choose (`freq`, `width` in octaves), `harm` picks which one
+  (2 = octave, 3 = fifth above… up to 8), `spread` single/odd/even/all, `sub` adds the octave below, `tone`, `amount`.
+- `dist`: tube, clip, fold, diode, rect (octave up), crush; `bias`, `tone`, high/low-pass before or after.
+- `filter`: DJ filter on one knob (`pos` left = low-pass, right = high-pass), resonance, drive, 12/24 dB,
+  LFO locked to the tempo (1/4 to 8 bars).
+- `eq`: low cut (24 dB), low shelf, mid bell, high shelf.
+- `hyper`: 2 to 7 detuned copies spread in stereo, mono below `mono`.
+- `mod`: chorus, flanger or phaser, free or synced.
+- `grain`: beat repeat (with pitch and decay), reverse, tape stop; `hold` for a live gesture, or `auto` on the
+  last beat of every 1, 2, 4 or 8 bars.
+- `shift`: frequency shifter (±2 kHz, left/right spread, feedback) or ring modulator.
+- `delay`: tempo delay 1/16 to 1 bar, stereo/ping-pong/mono, feedback up to 110 % held by saturation,
+  high/low-pass in the loop, ducking.
+- `reverb`: dark 8-line reverb up to 20 s, pre-delay, damping, low cut, slow modulation, ducking.
+- Commands: `/fx delay` shows it, `/fx delay on|off`, `/fx time 1/8` sets the effect shown,
+  `/fx move reverb up|down|first|last|1-10`, `/fx order dist filter delay`, `/fx in kick|bass|perc|arp`.
+  Click a slot to show it, `[x]` to switch it, the arrows to move it. The order is saved in the project.
+- Switching an effect on or off fades over 10 ms, and an effect switched back on starts clean (no old echoes).
+- **CMDR FX**: a second plugin, the audio effect version. Put it after any instrument, sample or group:
+  the sound goes through `/sherm` (envelope following the input) and `/fx`. Windows VST3, macOS VST3 + AU.
+- `/space` is replaced by the rack's delay and reverb.
+
+## v0.7.0 — /arp
+
+Hypnotic acid arpeggio. It plays before `/sherm`.
+
+- Sound: two slightly detuned oscillators (`wave` saw/square/pulse, `width` = detune and stereo width),
+  resonant low-pass that snaps on every note (`cut`, `reso`, `env`, `decay`), `drive`, `glide`, `level`.
+- Notes: `key` (default `bass` = same key as /bass), `oct`, `chord` minor/min7/5th/sus/dim/phryg, `range` 1–3 octaves,
+  `dir` up/down/updown/random (random repeats the same sequence each time). `/arp notes 0 3 7 12 10` plays your own notes.
+- Rhythm: `rate` 1/8, 1/16, 1/16T, 1/32; free pattern length 1–16 steps (`len`, or the length of the pattern you type),
+  so a 7-step loop shifts against the bar. Accents `X`, `gate` length. Clickable steps.
+- `sweep` + `bars`: the filter breathes slowly over 1 to 16 bars, locked to the tempo.
+- `play`: `int` (chord or notes), `ext` (arpeggiates the MIDI notes you hold), `mix` (the held note transposes the chord).
+- `/sherm in arp`, `/monit arp`; `/seq clear|reset` and `/reset` include the arp; saved in the project.
+- Fix: choices written in capitals (`/bass key G`, `/arp rate 1/16T`) are now accepted in lower case too.
+
 ## v0.6.0 — /perc
 
 Four cold, metallic percussion voices with one sequencer lane each. They play before `/sherm`.

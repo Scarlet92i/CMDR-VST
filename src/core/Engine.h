@@ -28,6 +28,7 @@ struct HostInfo
     int kickStep = -1;    // pas joué par le séquenceur de /kick, -1 = arrêté
     int bassStep = -1;
     int percStep = -1;
+    int arpStep = -1;
     bool paused = false;  // CMDR en pause (/stop)
 };
 
@@ -66,6 +67,7 @@ public:
         std::string theme = "green"; // "green" ou "amber"
         int zoom = 100;              // 100 à 200 %
         std::string name = "CMDR-1";
+        bool fxOnly = false;         // version CMDR FX : traite l'audio de la piste, sans générateurs
     };
 
     explicit Engine (ParamStore& store);
@@ -111,8 +113,32 @@ public:
     static const char* const percLaneNames[percLanes];
     std::array<StepPattern, percLanes> percPatterns;
     static int percLaneIndex (const std::string& name); // -1 si inconnu
+    // /arp : motif (1 à 16 pas) et liste de notes tapée avec /arp notes.
+    StepPattern arpPattern;
+    std::array<std::atomic<int>, 16> arpNotes;
+    std::atomic<int> arpNoteCount { 0 };
+    std::string arpNotesText() const;
     // Hauteur de chaque pas de /bass, en demi-tons par rapport à la tonalité.
     std::array<std::atomic<int>, StepPattern::maxSteps> bassNotes;
+
+    // /fx : ordre des dix emplacements du rack (indices dans fxSlotNames).
+    static constexpr int fxSlots = 10;
+    static const char* const fxSlotNames[fxSlots];
+    static int fxSlotIndex (const std::string& name); // -1 si inconnu
+    std::array<std::atomic<int>, fxSlots> fxOrder;
+    void resetFxOrder();
+    std::string fxOrderText() const;
+    bool parseFxOrder (const std::string& text);
+    void moveFxSlot (int slot, int newPosition);
+    int fxPosition (int slot) const;
+    std::string fxSelected() const;
+
+    // Clic sur une zone d'action du panneau /fx ("fx.pick.delay", "fx.up.delay", "fx.down.delay").
+    static bool isActionId (const std::string& id);
+    void clickAction (const std::string& id);
+
+    // Vrai si le module est disponible dans cette version (CMDR ou CMDR FX).
+    bool moduleAvailable (const ModuleSpec& module) const;
 
     // Remet un motif (ou tous, module vide) à son état d'origine.
     void resetPattern (const std::string& module);
@@ -157,6 +183,8 @@ private:
     void runPatternCommand (const ModuleSpec& module, StepPattern& pattern, const std::vector<std::string>& tokens, std::vector<Change>& changes,
                             const std::string& lane = {});
     bool runPercCommand (const ModuleSpec& module, std::vector<std::string>& tokens, std::vector<Change>& changes);
+    bool runFxCommand (const ModuleSpec& module, std::vector<std::string>& tokens, std::vector<Change>& changes);
+    void renderFx (std::vector<std::string>& body, std::vector<Hotspot>& hotspots, int firstRow) const;
     std::vector<const ParamSpec*> visibleParams (const ModuleSpec& module) const;
 
     ParamStore& store;
