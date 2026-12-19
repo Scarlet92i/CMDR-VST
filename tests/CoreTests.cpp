@@ -6,6 +6,7 @@
 #include "../src/core/Text.h"
 #include "../src/dsp/Arp.h"
 #include "../src/dsp/Bass.h"
+#include "../src/dsp/FxRack.h"
 #include "../src/dsp/Kick.h"
 #include "../src/dsp/Perc.h"
 #include "../src/dsp/Sherm.h"
@@ -1288,6 +1289,411 @@ void testArpCommands()
 }
 } // namespace
 
+// ---------------------------------------------------------------------------
+// /fx
+// ---------------------------------------------------------------------------
+struct FxResult
+{
+    bool finite = true;
+    float rms = 0.0f, peak = 0.0f;
+    std::vector<float> left, right;
+};
+
+// Signal d'essai : un kick court toutes les 0,5 s, ou un sinus.
+FxResult runFx (cmdr::dsp::FxRack::Settings s, float sineHz, float seconds = 2.0f, bool kicks = false, double bpm = 140.0)
+{
+    constexpr double sr = 48000.0;
+    cmdr::dsp::FxRack fx;
+    fx.prepare (sr);
+    const int total = (int) (seconds * sr);
+    FxResult r;
+    r.left.resize ((size_t) total);
+    r.right.resize ((size_t) total);
+    for (int i = 0; i < total; ++i)
+    {
+        const double t = i / sr;
+        float x = sineHz > 0.0f ? 0.5f * (float) std::sin (2.0 * 3.14159265358979 * sineHz * t) : 0.0f;
+        if (kicks)
+        {
+            const double k = std::fmod (t, 0.5);
+            x += (float) (0.8 * std::exp (-k * 18.0) * std::sin (2.0 * 3.14159265358979 * (50.0 + 200.0 * std::exp (-k * 40.0)) * k));
+        }
+        r.left[(size_t) i] = x;
+        r.right[(size_t) i] = x;
+    }
+    cmdr::dsp::FxRack::Transport t { bpm, 0.0, true };
+    for (int pos = 0; pos < total; pos += 256)
+    {
+        const int n = std::min (256, total - pos);
+        t.ppq = pos / sr * bpm / 60.0;
+        fx.process (r.left.data() + pos, r.right.data() + pos, n, s, t);
+    }
+    double sum = 0.0;
+    for (int i = 0; i < total; ++i)
+    {
+        const float l = r.left[(size_t) i], rr = r.right[(size_t) i];
+        r.finite = r.finite && std::isfinite (l) && std::isfinite (rr);
+        r.peak = std::max ({ r.peak, std::abs (l), std::abs (rr) });
+        sum += (double) l * l;
+    }
+    r.rms = (float) std::sqrt (sum / std::max (1, total));
+    return r;
+}
+
+// Énergie d'une fréquence (corrélation avec un sinus), sur la 2e moitié du signal.
+float toneLevel (const std::vector<float>& x, float hz)
+{
+    constexpr double sr = 48000.0;
+    double re = 0.0, im = 0.0;
+    const size_t from = x.size() / 2;
+    for (size_t i = from; i < x.size(); ++i)
+    {
+        const double ph = 2.0 * 3.14159265358979 * hz * (double) i / sr;
+        re += x[i] * std::cos (ph);
+        im += x[i] * std::sin (ph);
+    }
+    return (float) (2.0 * std::sqrt (re * re + im * im) / (double) (x.size() - from));
+}
+
+void testFxSound()
+{
+    using F = cmdr::dsp::FxRack;
+
+    // Tout éteint : le son passe intact.
+    {
+        F::Settings s;
+        const auto r = runFx (s, 440.0f, 0.5f);
+        CHECK (r.finite);
+        CHECK (std::abs (r.peak - 0.5f) < 0.01f);
+    }
+
+    // HARM : la 3e harmonique d'un sinus à 200 Hz apparaît (600 Hz), pas la 2e.
+    {
+        F::Settings s;
+        s.harm.on = true; s.harm.freqHz = 200.0f; s.harm.harmonic = 3; s.harm.amount = 1.0f;
+        const auto r = runFx (s, 200.0f, 1.0f);
+        CHECK (r.finite);
+        CHECK (toneLevel (r.left, 600.0f) > 0.1f);
+        CHECK (toneLevel (r.left, 400.0f) < toneLevel (r.left, 600.0f) * 0.2f);
+        // Harmonique 2 choisie : l'octave apparaît.
+        s.harm.harmonic = 2;
+        const auto o = runFx (s, 200.0f, 1.0f);
+        CHECK (toneLevel (o.left, 400.0f) > 0.1f);
+        // SUB : l'octave en dessous (100 Hz).
+        s.harm.amount = 0.0f; s.harm.sub = 1.0f;
+        const auto sub = runFx (s, 200.0f, 1.0f);
+        CHECK (toneLevel (sub.left, 100.0f) > 0.05f);
+    }
+
+    // DIST : chaque type reste fini et borné, et ajoute des harmoniques.
+    for (int type = 0; type < 6; ++type)
+    {
+        F::Settings s;
+        s.dist.on = true; s.dist.type = type; s.dist.drive = 0.8f; s.dist.bias = 0.3f; s.dist.filter = type % 5;
+        const auto r = runFx (s, 110.0f, 0.5f);
+        CHECK (r.finite);
+        CHECK (r.peak < 2.5f);
+        CHECK (r.rms > 0.02f);
+    }
+
+    // FILTER : à gauche le passe-bas coupe les aigus, à droite le passe-haut coupe les graves.
+    {
+        F::Settings s;
+        s.filter.on = true; s.filter.pos = -0.7f; s.filter.reso = 0.0f;
+        const auto lp = runFx (s, 5000.0f, 0.5f);
+        s.filter.pos = 0.7f;
+        const auto hp = runFx (s, 60.0f, 0.5f);
+        s.filter.pos = 0.0f; s.filter.reso = 1.0f;
+        const auto open = runFx (s, 60.0f, 0.5f);
+        CHECK (lp.rms < 0.05f);
+        CHECK (hp.rms < 0.05f);
+        CHECK (std::abs (open.rms - 0.3536f) < 0.05f);   // au centre : transparent, même résonance à fond
+        s.filter.lfo = 3; s.filter.depth = 1.0f; s.filter.drive = 1.0f; s.filter.reso = 0.9f;
+        CHECK (runFx (s, 300.0f, 1.0f).finite);
+    }
+
+    // EQ : coupe-bas à 500 Hz sur 60 Hz, +12 dB de grave.
+    {
+        F::Settings s;
+        s.eq.on = true; s.eq.lowCutHz = 500.0f;
+        CHECK (toneLevel (runFx (s, 60.0f, 0.5f).left, 60.0f) < 0.005f);
+        s.eq.lowCutHz = 20.0f; s.eq.lowDb = 12.0f;
+        CHECK (runFx (s, 50.0f, 0.5f).rms > 0.35f * 3.0f);
+    }
+
+    // HYPER : stéréo au-dessus de MONO, mono en dessous.
+    {
+        F::Settings s;
+        s.hyper.on = true; s.hyper.mix = 1.0f; s.hyper.width = 1.0f; s.hyper.monoHz = 200.0f;
+        const auto hi = runFx (s, 2000.0f, 1.0f);
+        const auto lo = runFx (s, 50.0f, 1.0f);
+        double sideHi = 0.0, sideLo = 0.0;
+        for (size_t i = hi.left.size() / 2; i < hi.left.size(); ++i)
+        {
+            sideHi += std::abs (hi.left[i] - hi.right[i]);
+            sideLo += std::abs (lo.left[i] - lo.right[i]);
+        }
+        CHECK (hi.finite && lo.finite);
+        CHECK (sideHi > sideLo * 5.0);
+    }
+
+    // MOD : les trois modes, feedback à fond.
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        F::Settings s;
+        s.mod.on = true; s.mod.mode = mode; s.mod.feedback = 1.0f; s.mod.depth = 1.0f; s.mod.sync = mode;
+        const auto r = runFx (s, 300.0f, 1.0f);
+        CHECK (r.finite);
+        CHECK (r.peak < 3.0f);
+    }
+
+    // GRAIN : tape stop jusqu'au silence ; repeat et reverse restent finis.
+    {
+        F::Settings s;
+        s.grain.on = true; s.grain.hold = true; s.grain.mode = 2; s.grain.stop = 0;   // 1/4 de temps
+        const auto r = runFx (s, 440.0f, 1.0f);
+        CHECK (r.finite);
+        double tail = 0.0;
+        for (size_t i = r.left.size() - 4800; i < r.left.size(); ++i)
+            tail += std::abs (r.left[i]);
+        CHECK (tail / 4800.0 < 0.01);
+        for (int mode = 0; mode < 2; ++mode)
+        {
+            s.grain.mode = mode; s.grain.pitchSt = -12.0f; s.grain.decay = 0.2f;
+            const auto g = runFx (s, 0.0f, 2.0f, true);
+            CHECK (g.finite);
+            CHECK (g.rms > 0.01f);
+        }
+        // Repeat sans décroissance : la tranche se répète à l'identique.
+        s.grain.mode = 0; s.grain.pitchSt = 0.0f; s.grain.decay = 0.0f; s.grain.size = 2;   // 1/16 à 140 BPM
+        const auto rep = runFx (s, 0.0f, 2.0f, true);
+        const int seg = (int) std::lround (0.25 * 60.0 / 140.0 * 48000.0);
+        const size_t a = (size_t) (seg * 2 + 500), b = a + (size_t) seg;
+        CHECK (std::abs (rep.left[a] - rep.left[b]) < 1.0e-3f);
+    }
+
+    // SHIFT : un sinus à 1000 Hz décalé de +100 Hz sort à 1100 Hz.
+    {
+        F::Settings s;
+        s.shift.on = true; s.shift.freqHz = 100.0f; s.shift.mix = 1.0f;
+        const auto r = runFx (s, 1000.0f, 1.0f);
+        CHECK (toneLevel (r.left, 1100.0f) > 0.3f);
+        CHECK (toneLevel (r.left, 900.0f) < 0.05f);
+        s.shift.mode = 1; s.shift.feedback = 1.0f;
+        const auto ring = runFx (s, 1000.0f, 1.0f);
+        CHECK (toneLevel (ring.left, 900.0f) > 0.1f);
+        CHECK (toneLevel (ring.left, 1100.0f) > 0.1f);
+    }
+
+    // DELAY : l'écho arrive après 3/16 ; feedback 110 % reste borné.
+    {
+        F::Settings s;
+        s.delay.on = true; s.delay.mode = 0; s.delay.mix = 0.5f; s.delay.feedback = 0.0f; s.delay.hpHz = 20.0f; s.delay.lpHz = 20000.0f;
+        constexpr double sr = 48000.0;
+        cmdr::dsp::FxRack fx;
+        fx.prepare (sr);
+        std::vector<float> l (48000, 0.0f), r (48000, 0.0f);
+        l[0] = r[0] = 1.0f;
+        cmdr::dsp::FxRack::Transport t { 120.0, 0.0, true };
+        for (int pos = 0; pos < 48000; pos += 256)
+            fx.process (l.data() + pos, r.data() + pos, 256, s, t);
+        const int expected = (int) std::lround (0.75 * 0.5 * sr);   // 3/16 à 120 BPM = 375 ms
+        int best = 0;
+        for (int i = 1000; i < 48000; ++i)
+            if (std::abs (l[(size_t) i]) > std::abs (l[(size_t) best]) || best == 0)
+                best = i;
+        CHECK (std::abs (best - expected) < 3);
+
+        s.delay.feedback = 1.1f; s.delay.mode = 1; s.delay.sat = 1.0f;
+        const auto loud = runFx (s, 0.0f, 4.0f, true);
+        CHECK (loud.finite);
+        CHECK (loud.peak < 5.0f);
+    }
+
+    // REVERB : une queue après la fin du son ; duck sous le son sec.
+    {
+        F::Settings s;
+        s.reverb.on = true; s.reverb.mix = 0.5f; s.reverb.decayS = 4.0f; s.reverb.lowCutHz = 20.0f;
+        constexpr double sr = 48000.0;
+        cmdr::dsp::FxRack fx;
+        fx.prepare (sr);
+        std::vector<float> l (96000, 0.0f), r (96000, 0.0f);
+        for (int i = 0; i < 4800; ++i)
+            l[(size_t) i] = r[(size_t) i] = 0.5f * (float) std::sin (i * 0.05);
+        cmdr::dsp::FxRack::Transport t { 120.0, 0.0, true };
+        for (int pos = 0; pos < 96000; pos += 256)
+            fx.process (l.data() + pos, r.data() + pos, 256, s, t);
+        double tail = 0.0;
+        bool finite = true;
+        for (size_t i = 24000; i < 48000; ++i)
+        {
+            tail += std::abs (l[i]);
+            finite = finite && std::isfinite (l[i]);
+        }
+        CHECK (finite);
+        CHECK (tail / 24000.0 > 0.001);
+        s.reverb.decayS = 20.0f; s.reverb.size = 1.0f; s.reverb.mod = 1.0f; s.reverb.damp = 0.0f;
+        const auto big = runFx (s, 0.0f, 4.0f, true);
+        CHECK (big.finite);
+        CHECK (big.peak < 4.0f);
+    }
+
+    // Tout allumé, dans le désordre : fini et borné.
+    {
+        F::Settings s;
+        s.harm.on = s.dist.on = s.filter.on = s.eq.on = s.hyper.on = s.mod.on = s.shift.on = s.delay.on = s.reverb.on = true;
+        s.grain.on = true; s.grain.autoBars = 1;
+        s.order = { 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
+        const auto r = runFx (s, 0.0f, 4.0f, true);
+        CHECK (r.finite);
+        CHECK (r.peak < 10.0f);
+    }
+
+    // Allumer en cours de route : pas de clic (montée en 10 ms).
+    {
+        constexpr double sr = 48000.0;
+        cmdr::dsp::FxRack fx;
+        fx.prepare (sr);
+        F::Settings s;
+        s.dist.on = true; s.dist.type = 1; s.dist.drive = 1.0f;
+        std::vector<float> l (512, 0.3f), r (512, 0.3f);
+        fx.process (l.data(), r.data(), 512, s, { 120.0, 0.0, true });
+        CHECK (std::abs (l[0] - 0.3f) < 0.05f);   // premier échantillon presque sec
+    }
+}
+
+void testFxCommands()
+{
+    MapStore store;
+    cmdr::Engine e (store);
+
+    e.execute ("/fx");
+    CHECK (e.currentView() == "/fx");
+    e.execute ("/fx delay");
+    CHECK_NEAR (store.values["fx.slot"], 8.0f);
+    e.execute ("/fx on");
+    CHECK_NEAR (store.values["fx.delay.on"], 1.0f);
+    e.execute ("/fx time 1/8");
+    CHECK_NEAR (store.values["fx.delay.time"], 2.0f);
+    e.execute ("/fx reverb decay 8s");
+    CHECK_NEAR (store.values["fx.reverb.decay"], 8000.0f);
+    CHECK_NEAR (store.values["fx.slot"], 9.0f);
+    e.execute ("/fx reverb on; /fx harm harm 5; /fx harm freq 80hz");
+    CHECK_NEAR (store.values["fx.reverb.on"], 1.0f);
+    CHECK_NEAR (store.values["fx.harm.harm"], 3.0f);   // "5" = 4e option
+    CHECK_NEAR (store.values["fx.harm.freq"], 80.0f);
+    e.execute ("/fx shift freq -200");
+    CHECK_NEAR (store.values["fx.shift.freq"], -200.0f);
+    e.execute ("/fx grain auto 4");
+    CHECK_NEAR (store.values["fx.grain.auto"], 3.0f);  // 4bars
+    e.execute ("/fx delay off");
+    CHECK_NEAR (store.values["fx.delay.on"], 0.0f);
+    e.execute ("/fx in kick");
+    CHECK_NEAR (store.values["fx.in"], 1.0f);
+
+    // Ordre de la chaîne.
+    CHECK (e.fxOrderText() == "harm dist filter eq hyper mod grain shift delay reverb");
+    e.execute ("/fx move reverb first");
+    CHECK (e.fxOrderText() == "reverb harm dist filter eq hyper mod grain shift delay");
+    e.execute ("/fx move harm down");
+    CHECK (e.fxOrderText() == "reverb dist harm filter eq hyper mod grain shift delay");
+    e.execute ("/fx order delay dist");
+    CHECK (e.fxOrderText() == "delay dist reverb harm filter eq hyper mod grain shift");
+    e.execute ("/fx order nope");
+    CHECK (e.fxOrderText() == "delay dist reverb harm filter eq hyper mod grain shift");
+    CHECK (e.parseFxOrder ("shift grain"));
+    CHECK (e.fxOrderText() == "shift grain delay dist reverb harm filter eq hyper mod");
+    e.execute ("/fx order reset");
+    CHECK (e.fxOrderText() == "harm dist filter eq hyper mod grain shift delay reverb");
+
+    // Clics : choisir, monter, descendre.
+    CHECK (cmdr::Engine::isActionId ("fx.pick.eq"));
+    CHECK (! cmdr::Engine::isActionId ("fx.eq.on"));
+    e.clickAction ("fx.pick.eq");
+    CHECK_NEAR (store.values["fx.slot"], 3.0f);
+    e.clickAction ("fx.up.eq");
+    CHECK (e.fxOrderText() == "harm dist eq filter hyper mod grain shift delay reverb");
+    e.clickAction ("fx.down.reverb");   // déjà en bas : rien ne bouge
+    CHECK (e.fxOrderText() == "harm dist eq filter hyper mod grain shift delay reverb");
+    CHECK (contains (e.commandFor ("fx.up.eq"), "/fx move eq up"));
+    CHECK (e.commandFor ("fx.delay.time") == "/fx delay time 1/8");
+
+    // Écran : la chaîne et l'effet choisi, sans débordement, avec les zones cliquables.
+    e.execute ("/fx delay");
+    const auto screen = e.render ({}, {}, {}, 0.0);
+    std::string all;
+    for (const auto& l : screen.lines)
+    {
+        all += l + "\n";
+        CHECK (cmdr::text::displayLength (l) == cmdr::Screen::innerWidth + 2);
+    }
+    CHECK (contains (all, "FX RACK"));
+    CHECK (contains (all, "DUB DELAY"));
+    CHECK (contains (all, "LIMIT"));
+    CHECK (! contains (all, "more line"));
+    bool knob = false, pick = false, toggle = false;
+    for (const auto& h : screen.hotspots)
+    {
+        knob = knob || h.paramId == "fx.delay.fdbk";
+        pick = pick || h.paramId == "fx.pick.reverb";
+        toggle = toggle || h.paramId == "fx.harm.on";
+    }
+    CHECK (knob && pick && toggle);
+    for (const auto* slot : cmdr::Engine::fxSlotNames)
+    {
+        e.execute (std::string ("/fx ") + slot);
+        const auto s = e.render ({}, {}, {}, 0.0);
+        std::string text;
+        for (const auto& l : s.lines)
+            text += l;
+        CHECK (! contains (text, "more line"));
+    }
+
+    // Complétion.
+    const auto c = e.complete ("/fx del");
+    CHECK (std::find (c.begin(), c.end(), "/fx delay") != c.end());
+    const auto c2 = e.complete ("/fx delay fd");
+    CHECK (std::find (c2.begin(), c2.end(), "/fx delay fdbk") != c2.end());
+
+    // /fx reset et /reset remettent l'ordre.
+    e.execute ("/fx move delay first");
+    e.execute ("/fx reset");
+    CHECK (e.fxOrderText() == "harm dist filter eq hyper mod grain shift delay reverb");
+    CHECK_NEAR (store.values["fx.reverb.on"], 0.0f);
+
+    // /undo d'un réglage /fx.
+    e.execute ("/fx delay mix 60");
+    e.execute ("/undo");
+    CHECK_NEAR (store.values["fx.delay.mix"], 25.0f);
+
+    // /seq reset ne touche pas à l'ordre du rack.
+    e.execute ("/fx move delay first");
+    e.execute ("/seq reset");
+    CHECK (cmdr::text::startsWith (e.fxOrderText(), "delay"));
+}
+
+void testFxOnly()
+{
+    MapStore store;
+    cmdr::Engine e (store);
+    e.settings.fxOnly = true;
+    e.execute ("/kick drive 90");
+    CHECK_NEAR (store.values["kick.drive"], 65.0f);
+    CHECK (contains (lastMessage (e), "CMDR FX"));
+    e.execute ("/fx dist on");
+    CHECK_NEAR (store.values["fx.dist.on"], 1.0f);
+    e.execute ("/sherm drive 50");
+    CHECK_NEAR (store.values["sherm.drive"], 50.0f);
+    e.goHome();
+    std::string all;
+    for (const auto& l : e.render ({}, {}, {}, 0.0).lines)
+        all += l;
+    CHECK (contains (all, "/fx"));
+    CHECK (! contains (all, "/kick"));
+    const auto c = e.complete ("/k");
+    CHECK (std::find (c.begin(), c.end(), "/kick ") == c.end());
+}
+
 int main()
 {
     const std::pair<const char*, std::function<void()>> suites[] = {
@@ -1309,6 +1715,9 @@ int main()
         { "arp (son)", testArpSound },
         { "arp (commandes)", testArpCommands },
         { "monit", testMonit },
+        { "fx (son)", testFxSound },
+        { "fx (commandes)", testFxCommands },
+        { "fx (CMDR FX)", testFxOnly },
     };
 
     for (const auto& [name, fn] : suites)

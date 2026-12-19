@@ -69,13 +69,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout CmdrProcessor::createLayout(
 }
 
 CmdrProcessor::CmdrProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor (CMDR_FX_BUILD ? BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                                                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                                    : BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       state (*this, nullptr, "CMDR", createLayout())
 {
     for (const auto& module : allModules())
         for (const auto& spec : module.params)
             rawValues[spec.id] = state.getRawParameterValue (spec.id);
 
+    engine.settings.fxOnly = CMDR_FX_BUILD != 0;
+    if (CMDR_FX_BUILD)
+        engine.settings.name = "CMDR-FX";
     engine.artLookup = [this] (const std::string& name) { return art.find (name); };
     engine.artNames = [this] { return art.names(); };
 }
@@ -104,13 +109,23 @@ void CmdrProcessor::Store::set (const std::string& id, float v)
 bool CmdrProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
-    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
+    if (out != juce::AudioChannelSet::stereo() && out != juce::AudioChannelSet::mono())
+        return false;
+   #if CMDR_FX_BUILD
+    const auto in = layouts.getMainInputChannelSet();
+    return in == out || (in == juce::AudioChannelSet::mono() && out == juce::AudioChannelSet::stereo());
+   #else
+    return true;
+   #endif
 }
 
 void CmdrProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     tone.prepare (sampleRate);
     sherm.prepare (sampleRate);
+    fxRack.prepare (sampleRate);
+    fxLeft.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
+    fxRight.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     kick.prepare (sampleRate);
     scratch.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
     kickBuffer.assign ((size_t) std::max (1, samplesPerBlock), 0.0f);
@@ -153,6 +168,12 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             hostPlaying.store (position->getIsPlaying());
         }
     }
+
+#if CMDR_FX_BUILD
+    // CMDR FX : l'audio de la piste entre, passe dans /sherm puis dans le rack /fx.
+    processEffect (buffer, midi, transport);
+    return;
+#endif
 
     buffer.clear();
 
@@ -448,25 +469,26 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         monitPush (arpLeft.data(), arpRight.data());
 
     // /sherm in : all (0), kick (1), tone = notes MIDI (2), bass (3), perc (4), arp (5).
-    // Ce qui ne passe pas dans /sherm est ajouté sans traitement.
+    // /fx in : all (0), kick (1), bass (2), perc (3), arp (4).
+    // Ce qui ne passe ni dans /sherm ni dans /fx est ajouté sans traitement.
     const int shermInput = juce::jlimit (0, 5, (int) std::lround (value ("sherm.in")));
     struct Source { const float* left; const float* right; };
     const Source sources[] = { { kickBuffer.data(), kickBuffer.data() }, { bassBuffer.data(), bassBuffer.data() },
                                { percLeft.data(), percRight.data() }, { arpLeft.data(), arpRight.data() } };
     const int single = shermInput == 1 ? 0 : shermInput == 3 ? 1 : shermInput == 4 ? 2 : shermInput == 5 ? 3 : -1;
-    auto addSources = [&] (int except)
+    const int fxSingle = juce::jlimit (0, 4, (int) std::lround (value ("fx.in"))) - 1;   // -1 = tout
+    auto addSource = [&] (int i)
+    {
+        buffer.addFrom (0, 0, sources[i].left, n);
+        if (buffer.getNumChannels() > 1)
+            buffer.addFrom (1, 0, sources[i].right, n);
+    };
+    auto addSourcesExcept = [&] (int a, int b)
     {
         for (int i = 0; i < 4; ++i)
-        {
-            if (i == except)
-                continue;
-            buffer.addFrom (0, 0, sources[i].left, n);
-            if (buffer.getNumChannels() > 1)
-                buffer.addFrom (1, 0, sources[i].right, n);
-        }
+            if (i != a && i != b)
+                addSource (i);
     };
-    if (shermInput == 0)
-        addSources (-1);
 
     // Enveloppe de /sherm relancée par les déclenchements de ce qui y passe.
     int triggers[256];
@@ -494,6 +516,232 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             addTrigger (arpNotesBuf[a].offset);
     std::sort (triggers, triggers + numTriggers);
 
+    const auto sh = shermSettings();
+    for (auto* v : { &scratch, &scratchRight, &fxLeft, &fxRight })
+        if ((int) v->size() < n)
+            v->resize ((size_t) n);
+
+    // La source qui passe seule dans /fx est mise à part.
+    if (fxSingle >= 0)
+    {
+        std::copy (sources[fxSingle].left, sources[fxSingle].left + n, fxLeft.begin());
+        std::copy (sources[fxSingle].right, sources[fxSingle].right + n, fxRight.begin());
+    }
+
+    if (single >= 0)
+    {
+        if (single == fxSingle)
+        {
+            // La même source passe dans /sherm puis dans /fx.
+            sherm.process (fxLeft.data(), fxRight.data(), n, sh, transport, triggers, numTriggers);
+        }
+        else
+        {
+            // Une seule source passe dans /sherm, puis rejoint le reste.
+            std::copy (sources[single].left, sources[single].left + n, scratch.begin());
+            std::copy (sources[single].right, sources[single].right + n, scratchRight.begin());
+            sherm.process (scratch.data(), scratchRight.data(), n, sh, transport, triggers, numTriggers);
+            buffer.addFrom (0, 0, scratch.data(), n);
+            if (buffer.getNumChannels() > 1)
+                buffer.addFrom (1, 0, scratchRight.data(), n);
+        }
+        addSourcesExcept (single, fxSingle);
+    }
+    else
+    {
+        // Tout (ou seulement les notes MIDI de /tone) passe dans /sherm.
+        if (shermInput == 0)
+            addSourcesExcept (fxSingle, -1);
+        float* left = buffer.getWritePointer (0);
+        float* right = scratch.data();
+        if (buffer.getNumChannels() > 1)
+            right = buffer.getWritePointer (1);
+        else
+            std::copy (left, left + n, scratch.begin());
+        sherm.process (left, right, n, sh, transport, triggers, numTriggers);
+        if (shermInput == 2)
+            addSourcesExcept (fxSingle, -1);
+    }
+
+    // /fx : le rack d'effets, sur tout le son ou sur la source choisie.
+    const auto fs = fxSettings();
+    const dsp::FxRack::Transport fxTransport { transport.bpm, transport.ppq, transport.hasPosition };
+    const bool fxOn = fxRack.active (fs);
+    if (fxSingle >= 0)
+    {
+        if (fxOn)
+            fxRack.process (fxLeft.data(), fxRight.data(), n, fs, fxTransport);
+        buffer.addFrom (0, 0, fxLeft.data(), n);
+        if (buffer.getNumChannels() > 1)
+            buffer.addFrom (1, 0, fxRight.data(), n);
+    }
+    else if (fxOn)
+        processRack (buffer, fs, fxTransport);
+    finishBlock (buffer, transport, paused);
+}
+
+void CmdrProcessor::processRack (juce::AudioBuffer<float>& buffer, const dsp::FxRack::Settings& fs, const dsp::FxRack::Transport& t)
+{
+    const int n = buffer.getNumSamples();
+    float* left = buffer.getWritePointer (0);
+    if (buffer.getNumChannels() > 1)
+    {
+        fxRack.process (left, buffer.getWritePointer (1), n, fs, t);
+        return;
+    }
+    if ((int) fxRight.size() < n)
+        fxRight.resize ((size_t) n);
+    std::copy (left, left + n, fxRight.begin());
+    fxRack.process (left, fxRight.data(), n, fs, t);
+    for (int i = 0; i < n; ++i)
+        left[i] = 0.5f * (left[i] + fxRight[(size_t) i]);
+}
+
+dsp::FxRack::Settings CmdrProcessor::fxSettings() const
+{
+    dsp::FxRack::Settings s;
+    auto on = [this] (const char* slot) { return value (std::string ("fx.") + slot + ".on") > 0.5f; };
+    auto pc = [this] (const char* id) { return value (id) * 0.01f; };
+    auto ch = [this] (const char* id) { return (int) std::lround (value (id)); };
+
+    s.harm.on = on ("harm");
+    s.harm.freqHz = value ("fx.harm.freq");
+    s.harm.widthOct = value ("fx.harm.width");
+    s.harm.harmonic = ch ("fx.harm.harm") + 2;
+    s.harm.spread = ch ("fx.harm.spread");
+    s.harm.amount = pc ("fx.harm.amount");
+    s.harm.sub = pc ("fx.harm.sub");
+    s.harm.toneHz = value ("fx.harm.tone");
+    s.harm.mix = pc ("fx.harm.mix");
+
+    s.dist.on = on ("dist");
+    s.dist.type = ch ("fx.dist.type");
+    s.dist.drive = pc ("fx.dist.drive");
+    s.dist.bias = pc ("fx.dist.bias");
+    s.dist.toneHz = value ("fx.dist.tone");
+    s.dist.filter = ch ("fx.dist.filter");
+    s.dist.filterHz = value ("fx.dist.freq");
+    s.dist.mix = pc ("fx.dist.mix");
+    s.dist.outDb = value ("fx.dist.out");
+
+    s.filter.on = on ("filter");
+    s.filter.pos = pc ("fx.filter.pos");
+    s.filter.reso = pc ("fx.filter.reso");
+    s.filter.drive = pc ("fx.filter.drive");
+    s.filter.slope = ch ("fx.filter.slope");
+    s.filter.lfo = ch ("fx.filter.lfo");
+    s.filter.depth = pc ("fx.filter.depth");
+    s.filter.shape = ch ("fx.filter.shape");
+    s.filter.mix = pc ("fx.filter.mix");
+
+    s.eq.on = on ("eq");
+    s.eq.lowCutHz = value ("fx.eq.lowcut");
+    s.eq.lowDb = value ("fx.eq.low");
+    s.eq.midDb = value ("fx.eq.mid");
+    s.eq.midHz = value ("fx.eq.mfreq");
+    s.eq.midQ = value ("fx.eq.q");
+    s.eq.highDb = value ("fx.eq.high");
+    s.eq.outDb = value ("fx.eq.out");
+
+    s.hyper.on = on ("hyper");
+    s.hyper.voices = ch ("fx.hyper.voices") + 2;
+    s.hyper.detune = pc ("fx.hyper.detune");
+    s.hyper.width = pc ("fx.hyper.width");
+    s.hyper.monoHz = value ("fx.hyper.mono");
+    s.hyper.mix = pc ("fx.hyper.mix");
+
+    s.mod.on = on ("mod");
+    s.mod.mode = ch ("fx.mod.mode");
+    s.mod.rateHz = value ("fx.mod.rate");
+    s.mod.sync = ch ("fx.mod.sync");
+    s.mod.depth = pc ("fx.mod.depth");
+    s.mod.feedback = pc ("fx.mod.fdbk");
+    s.mod.spread = pc ("fx.mod.spread");
+    s.mod.mix = pc ("fx.mod.mix");
+
+    s.grain.on = on ("grain");
+    s.grain.mode = ch ("fx.grain.mode");
+    s.grain.size = ch ("fx.grain.size");
+    s.grain.decay = pc ("fx.grain.decay");
+    s.grain.pitchSt = value ("fx.grain.pitch");
+    s.grain.stop = ch ("fx.grain.stop");
+    s.grain.hold = value ("fx.grain.hold") > 0.5f;
+    s.grain.autoBars = ch ("fx.grain.auto");
+    s.grain.mix = pc ("fx.grain.mix");
+
+    s.shift.on = on ("shift");
+    s.shift.mode = ch ("fx.shift.mode");
+    s.shift.freqHz = value ("fx.shift.freq");
+    s.shift.spreadHz = value ("fx.shift.spread");
+    s.shift.feedback = pc ("fx.shift.fdbk");
+    s.shift.mix = pc ("fx.shift.mix");
+
+    s.delay.on = on ("delay");
+    s.delay.time = ch ("fx.delay.time");
+    s.delay.mode = ch ("fx.delay.mode");
+    s.delay.feedback = pc ("fx.delay.fdbk");
+    s.delay.hpHz = value ("fx.delay.hp");
+    s.delay.lpHz = value ("fx.delay.lp");
+    s.delay.sat = pc ("fx.delay.sat");
+    s.delay.duck = pc ("fx.delay.duck");
+    s.delay.mix = pc ("fx.delay.mix");
+
+    s.reverb.on = on ("reverb");
+    s.reverb.size = pc ("fx.reverb.size");
+    s.reverb.decayS = value ("fx.reverb.decay") * 0.001f;
+    s.reverb.predelayMs = value ("fx.reverb.pre");
+    s.reverb.damp = pc ("fx.reverb.damp");
+    s.reverb.lowCutHz = value ("fx.reverb.lowcut");
+    s.reverb.mod = pc ("fx.reverb.mod");
+    s.reverb.duck = pc ("fx.reverb.duck");
+    s.reverb.mix = pc ("fx.reverb.mix");
+
+    for (int i = 0; i < dsp::FxRack::numSlots; ++i)
+        s.order[(size_t) i] = juce::jlimit (0, dsp::FxRack::numSlots - 1, engine.fxOrder[(size_t) i].load());
+    return s;
+}
+
+void CmdrProcessor::processEffect (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const dsp::Sherm::Transport& transport)
+{
+    // CMDR FX : pas de générateurs. L'audio de la piste passe dans /sherm
+    // (enveloppe relancée par le niveau d'entrée, ou par des notes MIDI s'il y en a),
+    // puis dans le rack /fx, le gain et le limiteur.
+    const int n = buffer.getNumSamples();
+    for (int ch = getTotalNumInputChannels(); ch < buffer.getNumChannels(); ++ch)
+        buffer.copyFrom (ch, 0, buffer, 0, 0, n);   // entrée mono : on double
+
+    int triggers[256];
+    int numTriggers = 0;
+    for (const auto metadata : midi)
+        if (metadata.getMessage().isNoteOn() && numTriggers < 256)
+            triggers[numTriggers++] = metadata.samplePosition;
+
+    auto sh = shermSettings();
+    if (numTriggers == 0)
+        sh.trigger = dsp::Sherm::Trigger::input;
+
+    if (value ("sherm.mix") > 0.0f)
+    {
+        if ((int) scratch.size() < n)
+            scratch.resize ((size_t) n);
+        float* left = buffer.getWritePointer (0);
+        float* right = scratch.data();
+        if (buffer.getNumChannels() > 1)
+            right = buffer.getWritePointer (1);
+        else
+            std::copy (left, left + n, scratch.begin());
+        sherm.process (left, right, n, sh, transport, triggers, numTriggers);
+    }
+
+    const auto fs = fxSettings();
+    if (fxRack.active (fs))
+        processRack (buffer, fs, { transport.bpm, transport.ppq, transport.hasPosition });
+
+    finishBlock (buffer, transport, false);
+}
+
+dsp::Sherm::Settings CmdrProcessor::shermSettings() const
+{
     const auto mode = [] (float v) { return (dsp::Sherm::Mode) juce::jlimit (0, 3, (int) std::lround (v)); };
     dsp::Sherm::Settings sh;
     sh.drive = value ("sherm.drive") * 0.01f;
@@ -518,36 +766,20 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     sh.lfoRateHz = value ("sherm.rate");
     sh.lfoSync = (int) std::lround (value ("sherm.sync"));
     sh.lfoShape = (dsp::Sherm::Shape) juce::jlimit (0, 4, (int) std::lround (value ("sherm.shape")));
+    return sh;
+}
 
-    if ((int) scratch.size() < n)
-        scratch.resize ((size_t) n);
-    if ((int) scratchRight.size() < n)
-        scratchRight.resize ((size_t) n);
-
-    if (single >= 0)
+void CmdrProcessor::finishBlock (juce::AudioBuffer<float>& buffer, const dsp::Sherm::Transport& transport, bool paused)
+{
+    const int n = buffer.getNumSamples();
+    const double bpm = transport.bpm > 0.0 ? transport.bpm : 140.0;
+    const bool monitOn = monitorTap.enabled.load();
+    const int monitSource = monitorTap.source.load();
+    auto monitPush = [&] (const float* l, const float* r)
     {
-        // Une seule source passe dans /sherm, puis rejoint le reste.
-        std::copy (sources[single].left, sources[single].left + n, scratch.begin());
-        std::copy (sources[single].right, sources[single].right + n, scratchRight.begin());
-        sherm.process (scratch.data(), scratchRight.data(), n, sh, transport, triggers, numTriggers);
-        buffer.addFrom (0, 0, scratch.data(), n);
-        if (buffer.getNumChannels() > 1)
-            buffer.addFrom (1, 0, scratchRight.data(), n);
-        addSources (single);
-    }
-    else
-    {
-        // Tout (ou seulement les notes MIDI de /tone) passe dans /sherm.
-        float* left = buffer.getWritePointer (0);
-        float* right = scratch.data();
-        if (buffer.getNumChannels() > 1)
-            right = buffer.getWritePointer (1);
-        else
-            std::copy (left, left + n, scratch.begin());
-        sherm.process (left, right, n, sh, transport, triggers, numTriggers);
-        if (shermInput == 2)
-            addSources (-1);
-    }
+        monitorTap.push (l, r, n, getSampleRate(), transport.hasPosition && transport.bpm > 0.0,
+                         transport.ppq, getSampleRate() * 60.0 / bpm);
+    };
 
     buffer.applyGain (juce::Decibels::decibelsToGain (value ("out.gain"), -60.0f));
 
@@ -597,6 +829,7 @@ void CmdrProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     }
 }
 
+
 HostInfo CmdrProcessor::getHostInfo() const
 {
     HostInfo info;
@@ -636,6 +869,7 @@ void CmdrProcessor::getStateInformation (juce::MemoryBlock& destData)
     tree.setProperty ("arpPattern", juce::String (engine.arpPattern.toString (16)), nullptr);
     tree.setProperty ("arpNotes", juce::String (engine.arpNotesText()), nullptr);
     tree.setProperty ("bassNotes", juce::String (engine.bassNotesText (StepPattern::maxSteps)), nullptr);
+    tree.setProperty ("fxOrder", juce::String (engine.fxOrderText()), nullptr);
 
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
@@ -659,7 +893,7 @@ void CmdrProcessor::setStateInformation (const void* data, int sizeInBytes)
     if (theme == "ambre") theme = "amber";
     engine.settings.theme = theme.toStdString();
     engine.settings.zoom = juce::jlimit (100, 200, (int) tree.getProperty ("zoom", 100));
-    engine.settings.name = tree.getProperty ("name", "CMDR-1").toString().toStdString();
+    engine.settings.name = tree.getProperty ("name", CMDR_FX_BUILD ? "CMDR-FX" : "CMDR-1").toString().toStdString();
     engine.monitOpen = (bool) tree.getProperty ("monitOpen", false);
     engine.monit.mode = (MonitorView::Mode) juce::jlimit (0, 2, (int) tree.getProperty ("monitMode", 0));
     engine.monit.length = (MonitorAnalyzer::ScopeLength) juce::jlimit (0, 2, (int) tree.getProperty ("monitLength", 0));
@@ -680,6 +914,9 @@ void CmdrProcessor::setStateInformation (const void* data, int sizeInBytes)
         if (count > 0)
             engine.arpNoteCount.store (count);
     }
+    engine.resetFxOrder();
+    if (tree.hasProperty ("fxOrder"))
+        engine.parseFxOrder (tree.getProperty ("fxOrder").toString().toStdString());
     if (tree.hasProperty ("bassPattern"))
         engine.bassPattern.parse (tree.getProperty ("bassPattern").toString().toStdString());
     if (tree.hasProperty ("bassNotes"))

@@ -133,9 +133,393 @@ int Engine::percLaneIndex (const std::string& name)
     return -1;
 }
 
+
+// ---------------------------------------------------------------------------
+// /fx : rack d'effets
+// ---------------------------------------------------------------------------
+const char* const Engine::fxSlotNames[Engine::fxSlots] = { "harm", "dist", "filter", "eq", "hyper", "mod", "grain", "shift", "delay", "reverb" };
+
+namespace
+{
+    struct FxInfo { const char* full; const char* desc; };
+    const FxInfo fxInfo[Engine::fxSlots] = {
+        { "HARMONICS", "Adds chosen harmonics in a band of the spectrum." },
+        { "DISTORTION", "Tube, clip, fold, diode, rectifier or crush." },
+        { "DJ FILTER", "Left = low-pass, right = high-pass. Synced LFO." },
+        { "EQ", "Low cut, low shelf, mid bell, high shelf." },
+        { "HYPER / WIDTH", "Detuned copies spread wide, lows stay mono." },
+        { "CHORUS·FLANGER·PHASER", "Sweeping modulation, free or tempo-locked." },
+        { "STUTTER · TAPE STOP", "Live: /fx grain hold on, or set auto." },
+        { "FREQ SHIFT · RING", "Cold, metallic, off-key. Feedback sweeps." },
+        { "DUB DELAY", "Tempo echoes, filtered and saturated in the loop." },
+        { "ABYSS REVERB", "Dark, huge space. Duck keeps the lows clean." },
+    };
+
+    std::string upper (std::string s)
+    {
+        for (auto& c : s)
+            c = (char) std::toupper ((unsigned char) c);
+        return s;
+    }
+} // namespace
+
+int Engine::fxSlotIndex (const std::string& name)
+{
+    const auto n = text::lower (name);
+    for (int i = 0; i < fxSlots; ++i)
+        if (n == fxSlotNames[i])
+            return i;
+    return -1;
+}
+
+void Engine::resetFxOrder()
+{
+    for (int i = 0; i < fxSlots; ++i)
+        fxOrder[(size_t) i].store (i);
+}
+
+std::string Engine::fxOrderText() const
+{
+    std::string out;
+    for (const auto& o : fxOrder)
+        out += (out.empty() ? "" : " ") + std::string (fxSlotNames[std::clamp (o.load(), 0, fxSlots - 1)]);
+    return out;
+}
+
+bool Engine::parseFxOrder (const std::string& orderText)
+{
+    // Les emplacements nommés passent en tête, dans cet ordre ; les autres suivent.
+    std::vector<int> named;
+    for (const auto& word : text::tokenize (orderText))
+    {
+        const int slot = fxSlotIndex (word);
+        if (slot < 0)
+            return false;
+        if (std::find (named.begin(), named.end(), slot) == named.end())
+            named.push_back (slot);
+    }
+    if (named.empty())
+        return false;
+    std::vector<int> order = named;
+    for (const auto& o : fxOrder)
+        if (std::find (order.begin(), order.end(), o.load()) == order.end())
+            order.push_back (o.load());
+    for (int i = 0; i < fxSlots && i < (int) order.size(); ++i)
+        fxOrder[(size_t) i].store (order[(size_t) i]);
+    return true;
+}
+
+int Engine::fxPosition (int slot) const
+{
+    for (int i = 0; i < fxSlots; ++i)
+        if (fxOrder[(size_t) i].load() == slot)
+            return i;
+    return -1;
+}
+
+void Engine::moveFxSlot (int slot, int newPosition)
+{
+    const int from = fxPosition (slot);
+    if (from < 0)
+        return;
+    newPosition = std::clamp (newPosition, 0, fxSlots - 1);
+    std::vector<int> order;
+    for (const auto& o : fxOrder)
+        order.push_back (o.load());
+    order.erase (order.begin() + from);
+    order.insert (order.begin() + newPosition, slot);
+    for (int i = 0; i < fxSlots; ++i)
+        fxOrder[(size_t) i].store (order[(size_t) i]);
+}
+
+std::string Engine::fxSelected() const
+{
+    const auto* spec = findParam ("fx.slot");
+    return fxSlotNames[std::clamp ((int) std::lround (store.get (spec->id)), 0, fxSlots - 1)];
+}
+
+bool Engine::isActionId (const std::string& id)
+{
+    return text::startsWith (id, "fx.pick.") || text::startsWith (id, "fx.up.") || text::startsWith (id, "fx.down.");
+}
+
+void Engine::clickAction (const std::string& id)
+{
+    const int slot = fxSlotIndex (id.substr (id.rfind ('.') + 1));
+    if (slot < 0)
+        return;
+    std::vector<Change> changes;
+    if (text::startsWith (id, "fx.pick."))
+        setValue (*findParam ("fx.slot"), (float) slot, changes);
+    else
+        moveFxSlot (slot, fxPosition (slot) + (text::startsWith (id, "fx.up.") ? -1 : 1));
+    if (! changes.empty())
+    {
+        undoStack.push_back (changes);
+        redoStack.clear();
+    }
+    messageLines = { commandFor (id) };
+}
+
+bool Engine::moduleAvailable (const ModuleSpec& module) const
+{
+    if (! settings.fxOnly)
+        return true;
+    return module.name == "sherm" || module.name == "fx" || module.name == "out";
+}
+
+bool Engine::runFxCommand (const ModuleSpec& module, std::vector<std::string>& tokens, std::vector<Change>& changes)
+{
+    // /fx delay              → affiche le delay
+    // /fx delay on|off       → allume / éteint
+    // /fx delay time 3/16    → règle (comme /fx time 3/16 quand le delay est affiché)
+    // /fx on|off             → l'effet affiché
+    // /fx move delay up|down|1-10   /fx order harm dist …   /fx order reset
+    view = View::module;
+    viewModule = module.name;
+    const auto key = text::lower (tokens[1]);
+
+    if (key == "move")
+    {
+        const int slot = tokens.size() >= 3 ? fxSlotIndex (tokens[2]) : -1;
+        if (slot < 0 || tokens.size() < 4)
+        {
+            say ("Usage: /fx move delay up|down|first|last|1-10");
+            return true;
+        }
+        const auto where = text::lower (tokens[3]);
+        const int pos = fxPosition (slot);
+        if (where == "up") moveFxSlot (slot, pos - 1);
+        else if (where == "down") moveFxSlot (slot, pos + 1);
+        else if (where == "first") moveFxSlot (slot, 0);
+        else if (where == "last") moveFxSlot (slot, fxSlots - 1);
+        else if (const int n = std::atoi (where.c_str()); n >= 1 && n <= fxSlots) moveFxSlot (slot, n - 1);
+        else
+        {
+            say ("Usage: /fx move delay up|down|first|last|1-10");
+            return true;
+        }
+        setValue (*module.find ("slot"), (float) slot, changes);
+        say ("/fx order: " + fxOrderText());
+        return true;
+    }
+
+    if (key == "order")
+    {
+        std::string rest;
+        for (size_t i = 2; i < tokens.size(); ++i)
+            rest += tokens[i] + " ";
+        if (text::lower (text::trim (rest)) == "reset")
+            resetFxOrder();
+        else if (! rest.empty() && ! parseFxOrder (rest))
+        {
+            say ("Name the effects in order, e.g. /fx order dist filter delay reverb (or /fx order reset).");
+            return true;
+        }
+        say ("/fx order: " + fxOrderText());
+        return true;
+    }
+
+    std::string selected = fxSelected();
+    if (const int slot = fxSlotIndex (key); slot >= 0)
+    {
+        setValue (*module.find ("slot"), (float) slot, changes);
+        selected = fxSlotNames[slot];
+        if (tokens.size() == 2)
+        {
+            const bool isOn = store.get ("fx." + selected + ".on") > 0.5f;
+            say (upper (selected) + (isOn ? " is on. " : " is off: /fx on to hear it. ") + "Set it with /fx <setting> <value>.");
+            return true;
+        }
+        tokens.erase (tokens.begin() + 1);   // /fx delay time 3/16 → /fx time 3/16
+    }
+
+    auto word = text::lower (tokens[1]);
+    if (word == "on" || word == "off")
+    {
+        setValue (*module.find (selected + ".on"), word == "on" ? 1.0f : 0.0f, changes);
+        say ("/fx " + selected + " " + word);
+        return true;
+    }
+
+    // Réglage de l'effet affiché : « time » → « delay.time ».
+    if (module.find (word) == nullptr && word != "reset" && word != "help")
+        if (module.find (selected + "." + word) != nullptr)
+            tokens[1] = selected + "." + word;
+    return false;
+}
+
+void Engine::renderFx (std::vector<std::string>& body, std::vector<Hotspot>& hotspots, int firstRow) const
+{
+    const auto* module = findModule ("fx");
+    const auto selected = fxSelected();
+    const int selectedSlot = fxSlotIndex (selected);
+    auto valueOf = [this] (const std::string& id) { return store.get (id); };
+    auto choiceText = [this] (const std::string& id) { const auto* p = findParam (id); return formatValue (*p, store.get (id)); };
+
+    const auto input = choiceText ("fx.in");
+    body.push_back (" /fx — FX RACK   input: " + input + "   click a slot · [x] on/off · ▲▼ order");
+    hotspots.push_back ({ firstRow, 1 + 24, (int) input.size(), 1, "fx.in" });
+
+    constexpr int leftWidth = 21;
+    std::vector<std::string> left, right;
+
+    left.push_back (" CHAIN (top first)");
+    for (int i = 0; i < fxSlots; ++i)
+    {
+        const int slot = std::clamp (fxOrder[(size_t) i].load(), 0, fxSlots - 1);
+        const std::string name = fxSlotNames[slot];
+        const bool on = valueOf ("fx." + name + ".on") > 0.5f;
+        char pos[4];
+        std::snprintf (pos, sizeof (pos), "%2d", i + 1);
+        left.push_back (std::string (slot == selectedSlot ? ">" : " ") + (on ? "[x] " : "[ ] ") + pos + " " + text::padRight (upper (name), 7) + " ▲ ▼");
+        const int row = firstRow + 1 + (int) left.size() - 1;
+        hotspots.push_back ({ row, 2, 3, 1, "fx." + name + ".on" });
+        hotspots.push_back ({ row, 6, 10, 1, "fx.pick." + name });
+        hotspots.push_back ({ row, 17, 2, 1, "fx.up." + name });
+        hotspots.push_back ({ row, 19, 2, 1, "fx.down." + name });
+    }
+    const bool limit = valueOf ("out.limit") > 0.5f;
+    left.push_back (std::string (" ") + (limit ? "[x]" : "[ ]") + " LIMIT  (last)");
+    hotspots.push_back ({ firstRow + 1 + (int) left.size() - 1, 2, 3, 1, "out.limit" });
+    left.emplace_back();
+    left.push_back (" /fx move delay up");
+
+    // Colonne de droite : l'effet choisi.
+    const auto& info = fxInfo[selectedSlot];
+    const bool on = valueOf ("fx." + selected + ".on") > 0.5f;
+    const std::string state = on ? "[ ON ]" : "[OFF ]";
+    const std::string heading = " " + upper (selected) + " — " + info.full;
+    right.push_back (text::padRight (heading, 48 - (int) state.size()) + state);
+    hotspots.push_back ({ firstRow + 1, 1 + leftWidth + 1 + 48 - (int) state.size(), (int) state.size(), 1, "fx." + selected + ".on" });
+    right.push_back (std::string (" ") + info.desc);
+    right.emplace_back();
+
+    std::vector<const ParamSpec*> shown;
+    for (const auto& p : module->params)
+        if (text::startsWith (p.key, selected + ".") && p.key != selected + ".on")
+            shown.push_back (&p);
+
+    constexpr int columnWidth = 12;
+    for (size_t start = 0; start < shown.size(); start += 4)
+    {
+        std::string labels, knobs, values;
+        const int labelRow = firstRow + 1 + (int) right.size();
+        for (size_t i = start; i < std::min (shown.size(), start + 4); ++i)
+        {
+            const auto& p = *shown[i];
+            const float v = store.get (p.id);
+            labels += text::centre (p.label, columnWidth);
+            knobs += text::centre (p.isChoice() ? "[" + formatValue (p, v) + "]" : renderKnob (p.toNormalised (v)), columnWidth);
+            values += text::centre (p.isChoice() ? std::string() : formatValue (p, v), columnWidth);
+            hotspots.push_back ({ labelRow, 1 + leftWidth + 1 + (int) (i - start) * columnWidth, columnWidth, 3, p.id });
+        }
+        right.push_back (labels);
+        right.push_back (knobs);
+        right.push_back (values);
+        right.emplace_back();
+    }
+    while (right.size() < 11)
+        right.emplace_back();
+    right.resize (11);
+
+    // Petit dessin de l'effet, d'après ses réglages.
+    std::string art;
+    const std::string id = "fx." + selected + ".";
+    if (selected == "filter")
+    {
+        const float pos = valueOf (id + "pos") / 100.0f;
+        const int width = 25;
+        const int at = std::clamp ((int) std::lround ((pos + 1.0f) * 0.5f * (width - 1)), 0, width - 1);
+        std::string bar;
+        for (int i = 0; i < width; ++i)
+            bar += i == at ? "●" : (i == width / 2 ? "┼" : "─");
+        art = " LP ├" + bar + "┤ HP";
+    }
+    else if (selected == "delay")
+    {
+        static const char* const shades[] = { "█", "▓", "▒", "░", "·" };
+        float level = 1.0f;
+        const float fb = valueOf (id + "fdbk") / 100.0f;
+        const bool pingpong = std::lround (valueOf (id + "mode")) == 1;
+        art = " ";
+        for (int i = 0; i < 9; ++i)
+        {
+            const int shade = level > 0.7f ? 0 : level > 0.45f ? 1 : level > 0.25f ? 2 : level > 0.08f ? 3 : 4;
+            art += std::string (shades[shade]) + (pingpong ? (i % 2 == 0 ? "L " : "R ") : "  ");
+            level *= std::min (fb, 1.0f);
+        }
+        art += " " + choiceText (id + "time");
+    }
+    else if (selected == "reverb")
+    {
+        static const char* const ramp[] = { "█", "▇", "▆", "▅", "▄", "▃", "▂", "▁", " " };
+        const float seconds = valueOf (id + "decay") / 1000.0f;
+        art = " ";
+        for (int i = 0; i < 30; ++i)
+        {
+            const float t = (float) i / 30.0f * 8.0f;   // 8 s d'écran
+            const float level = std::pow (10.0f, -3.0f * t / std::max (0.3f, seconds));
+            art += ramp[std::clamp ((int) std::lround ((1.0f - std::pow (level, 0.35f)) * 8.0f), 0, 8)];
+        }
+        art += "  " + formatValue (*findParam (id + "decay"), valueOf (id + "decay"));
+    }
+    else if (selected == "harm")
+    {
+        const int h = (int) std::lround (valueOf (id + "harm")) + 2;
+        const int spread = (int) std::lround (valueOf (id + "spread"));
+        art = " ";
+        for (int k = 1; k <= 8; ++k)
+        {
+            bool used = k == 1;
+            if (k >= 2)
+                used = spread == 0 ? k == h : spread == 1 ? (k % 2 == 1 && k <= std::max (h, 3)) : spread == 2 ? (k % 2 == 0 && k <= h) : k <= h;
+            art += std::to_string (k) + (used ? "█ " : "· ");
+        }
+        if (valueOf (id + "sub") > 0.5f)
+            art += " +sub";
+    }
+    else if (selected == "hyper")
+    {
+        const int voices = (int) std::lround (valueOf (id + "voices")) + 2;
+        const int spread = (int) std::lround (valueOf (id + "width") / 100.0f * 10.0f);
+        std::string row (23, ' ');
+        for (int v = 0; v < voices; ++v)
+        {
+            const int at = 11 + (int) std::lround (((float) v / (float) (voices - 1) * 2.0f - 1.0f) * (float) spread);
+            row[(size_t) std::clamp (at, 0, 22)] = '|';
+        }
+        art = " L [" + row + "] R   " + std::to_string (voices) + " voices";
+    }
+    else if (selected == "grain")
+    {
+        const bool hold = valueOf (id + "hold") > 0.5f;
+        art = std::string (" ") + (hold ? "▌▌▌▌ ▌▌ ▌ ▌  HOLD ON" : "▌    ready") + "   auto: " + choiceText (id + "auto");
+    }
+    else if (selected == "shift")
+        art = " ∿∿∿ ⟋ " + formatValue (*findParam (id + "freq"), valueOf (id + "freq")) + " ⟋ ∿∿∿   " + choiceText (id + "mode");
+    else if (selected == "mod")
+        art = " ∿∿∿∿∿∿∿∿∿∿∿∿ " + choiceText (id + "mode") + "  " + (std::lround (valueOf (id + "sync")) > 0 ? choiceText (id + "sync") : formatValue (*findParam (id + "rate"), valueOf (id + "rate")));
+    else if (selected == "dist")
+        art = " IN ─▶ ╱╲╱ " + choiceText (id + "type") + " ─▶ OUT   filter " + choiceText (id + "filter");
+    else if (selected == "eq")
+        art = " ─╮  ╭──╮  ╭───  cut " + formatValue (*findParam (id + "lowcut"), valueOf (id + "lowcut"));
+    right.push_back (art);
+    right.push_back (" type: /fx " + selected + " <setting> <value>");
+
+    const size_t rows = std::max (left.size(), right.size());
+    for (size_t i = 0; i < rows; ++i)
+    {
+        const std::string l = i < left.size() ? left[i] : std::string();
+        const std::string r = i < right.size() ? right[i] : std::string();
+        body.push_back (text::padRight (l, leftWidth) + "│" + r);
+    }
+}
+
 Engine::Engine (ParamStore& s) : store (s)
 {
     resetPattern ({});
+    resetFxOrder();
 }
 
 void Engine::resetPattern (const std::string& module)
@@ -245,7 +629,7 @@ std::vector<std::string> Engine::commandWords() const
 {
     std::vector<std::string> words = builtinCommands;
     for (const auto& m : allModules())
-        if (! m.hidden)
+        if (! m.hidden && moduleAvailable (m))
             words.push_back ("/" + m.name);
     for (const auto& c : linuxCommands)
         words.push_back (c);
@@ -363,6 +747,11 @@ void Engine::executeOne (const std::string& command, std::vector<Change>& change
     {
         if (const auto* module = findModule (head.substr (1)))
         {
+            if (! moduleAvailable (*module))
+            {
+                say ("CMDR FX treats the audio of its track: /sherm, /fx, /out, /monit. Load CMDR for /" + module->name + ".");
+                return;
+            }
             runModuleCommand (*module, tokens, changes);
             return;
         }
@@ -705,6 +1094,8 @@ std::vector<const ParamSpec*> Engine::visibleParams (const ModuleSpec& module) c
     if (module.name == "perc")
         if (const auto* v = module.find ("voice"))
             voice = percLaneNames[std::clamp ((int) std::lround (store.get (v->id)), 0, percLanes - 1)];
+    if (module.name == "fx")
+        voice = fxSelected();
     for (const auto& p : module.params)
         if (voice.empty() || p.key.find ('.') == std::string::npos || text::startsWith (p.key, voice + "."))
             out.push_back (&p);
@@ -723,6 +1114,8 @@ void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::
     // Copie modifiable : /perc réécrit certains mots (/perc tom tune 120 → /perc tom.tune 120).
     std::vector<std::string> args = tokens;
     if (module.name == "perc" && runPercCommand (module, args, changes))
+        return;
+    if (module.name == "fx" && runFxCommand (module, args, changes))
         return;
 
     auto key = text::lower (args[1]);
@@ -748,6 +1141,8 @@ void Engine::runModuleCommand (const ModuleSpec& module, const std::vector<std::
         for (const auto& p : module.params)
             setValue (p, p.def, changes);
         resetPattern (module.name);
+        if (module.name == "fx")
+            resetFxOrder();
         say ("/" + module.name + " reset to defaults.");
         return;
     }
@@ -875,7 +1270,7 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             "",
         };
         for (const auto& m : allModules())
-            if (! m.hidden)
+            if (! m.hidden && moduleAvailable (m))
                 lines.push_back (text::padRight ("  /" + m.name, 22) + m.help);
         lines.insert (lines.end(), {
             text::padRight ("  /module key value", 22) + "set directly, e.g. /tone level -6db",
@@ -992,6 +1387,7 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
                 for (const auto& p : m.params)
                     setValue (p, p.def, changes);
             resetPattern ({});
+            resetFxOrder();
             say ("All settings and patterns are back to their defaults.");
             return true;
         }
@@ -1000,6 +1396,8 @@ bool Engine::runBuiltin (const std::vector<std::string>& tokens, std::vector<Cha
             for (const auto& p : module->params)
                 setValue (p, p.def, changes);
             resetPattern (module->name);
+            if (module->name == "fx")
+                resetFxOrder();
             say ("/" + module->name + " reset to defaults.");
             return true;
         }
@@ -1184,6 +1582,12 @@ std::vector<std::string> Engine::complete (const std::string& line) const
             if (module->name == "perc")
                 for (const auto* lane : percLaneNames)
                     candidates.push_back (lane);
+            if (module->name == "fx")
+            {
+                for (const auto* slot : fxSlotNames)
+                    candidates.push_back (slot);
+                candidates.insert (candidates.end(), { "on", "off", "move", "order" });
+            }
             if (patternFor (module->name) != nullptr || module->name == "perc")
             {
                 candidates.push_back ("seq");
@@ -1197,6 +1601,18 @@ std::vector<std::string> Engine::complete (const std::string& line) const
             candidates = { "metal", "ring", "tom", "clap" };
             if (text::lower (tokens[1]) == "seq")
                 candidates.insert (candidates.end(), { "clear", "random", "reset" });
+        }
+        else if (tokens.size() == 3 && module->name == "fx" && fxSlotIndex (tokens[1]) >= 0)
+        {
+            candidates = { "on", "off" };
+            const auto prefix = text::lower (tokens[1]) + ".";
+            for (const auto& p : module->params)
+                if (text::startsWith (p.key, prefix) && p.key != prefix + "on")
+                    candidates.push_back (p.key.substr (prefix.size()));
+        }
+        else if (tokens.size() == 3 && module->name == "fx" && (text::lower (tokens[1]) == "move" || text::lower (tokens[1]) == "order"))
+        {
+            candidates.assign (std::begin (fxSlotNames), std::end (fxSlotNames));
         }
         else if (tokens.size() == 3 && module->name == "perc" && percLaneIndex (tokens[1]) >= 0)
         {
@@ -1215,7 +1631,7 @@ std::vector<std::string> Engine::complete (const std::string& line) const
     else if (text::lower (tokens[0]) == "/help" || text::lower (tokens[0]) == "/reset" || text::lower (tokens[0]) == "cd")
     {
         for (const auto& m : allModules())
-            if (! m.hidden)
+            if (! m.hidden && moduleAvailable (m))
                 candidates.push_back (m.name);
     }
     else if (text::lower (tokens[0]) == "/monit" && tokens.size() == 2)
@@ -1282,6 +1698,14 @@ void Engine::resetToDefault (const std::string& paramId)
 
 std::string Engine::commandFor (const std::string& paramId) const
 {
+    if (isActionId (paramId))
+    {
+        const auto slot = paramId.substr (paramId.rfind ('.') + 1);
+        if (text::startsWith (paramId, "fx.pick."))
+            return "/fx " + slot;
+        return "/fx move " + slot + (text::startsWith (paramId, "fx.up.") ? " up" : " down") + "   (order: " + fxOrderText() + ")";
+    }
+
     if (isStepId (paramId))
     {
         const auto module = paramId.substr (0, paramId.find ('.'));
@@ -1307,7 +1731,10 @@ std::string Engine::commandFor (const std::string& paramId) const
     const auto module = paramId.substr (0, paramId.find ('.'));
     const float v = store.get (paramId);
     const std::string value = spec->isChoice() ? formatValue (*spec, v) : formatPlain (v) + unitSuffix (spec->unit);
-    return "/" + module + " " + spec->key + " " + value;
+    auto key = spec->key;
+    if (module == "fx")
+        std::replace (key.begin(), key.end(), '.', ' ');   // /fx delay time 3/16
+    return "/" + module + " " + key + " " + value;
 }
 
 std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int firstRow, int rows, const HostInfo& host, double timeMs) const
@@ -1332,10 +1759,11 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
 
             body.push_back (" MODULE   DESCRIPTION");
             for (const auto& m : allModules())
-                if (! m.hidden)
+                if (! m.hidden && moduleAvailable (m))
                     body.push_back (" " + text::padRight ("/" + m.name, 9) + m.help);
             body.emplace_back();
-            body.push_back (" Type /kick to open a module, /help for all commands.");
+            body.push_back (settings.fxOnly ? " CMDR FX treats the audio of its track. Type /fx to open the rack."
+                                            : " Type /kick to open a module, /help for all commands.");
             break;
         }
 
@@ -1344,6 +1772,12 @@ std::vector<std::string> Engine::renderBody (std::vector<Hotspot>& hotspots, int
             const auto* module = findModule (viewModule);
             if (module == nullptr)
                 break;
+
+            if (module->name == "fx")
+            {
+                renderFx (body, hotspots, firstRow);
+                break;
+            }
 
             const auto shown = visibleParams (*module);
             std::string title = " /" + module->name + " — " + module->title;

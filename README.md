@@ -3,17 +3,19 @@
 A VST3 for **tekno mental / tribe**, driven by typing commands like in a terminal.
 Type `/kick` and the panel opens in ASCII art; type `/kick drive 80` and the setting changes.
 
-> Current version: **v0.7 — /arp**. The plugin loads in Ableton with its command prompt, settings,
+> Current version: **v0.8 — /fx**. The plugin loads in Ableton with its command prompt, settings,
 > level meter and undo, `/kick` (fat distorted kick + step sequencer), `/bass` (rolling bass locked to the kick),
 > `/perc` (metal, ring, tom and clap with their own lanes), `/arp` (hypnotic acid arpeggio)
-> and `/sherm` (screaming filters and saturation), plus the `/monit` window (spectrum, scope, stereo meters).
-> The next modules (`/pad`, `/space`…) arrive one by one.
+> and `/sherm` (screaming filters and saturation), the `/fx` rack (ten effects in the order you choose, Serum style),
+> plus the `/monit` window (spectrum, scope, stereo meters).
+> **CMDR FX** is the audio effect version: put it after any instrument or sample to run that sound through `/sherm` and `/fx`.
+> The next modules (`/pad`…) arrive one by one.
 
 ## Install (Windows)
 
 1. Open the repository's **Actions** tab, open the latest successful build and download the
    `CMDR-windows-…` package (or, for a published version, the **Releases** page).
-2. Follow `INSTALLATION.txt`: copy `CMDR.vst3` to `C:\Program Files\Common Files\VST3`, then rescan in Ableton.
+2. Follow `INSTALLATION.txt`: copy `CMDR.vst3` and `CMDR FX.vst3` to `C:\Program Files\Common Files\VST3`, then rescan in Ableton.
 
 ## Install (macOS)
 
@@ -38,6 +40,9 @@ Every command is listed in `COMMANDS.txt`.
 | `/bass key g; /bass wave square` | Change the bass key and waveform |
 | `/seq clear` / `/seq reset` | Empty every sequence / restore the default ones |
 | `/perc seq tom x..x..x.` | Pattern of one percussion voice |
+| `/fx delay on; /fx reverb on` | Switch effects of the rack on |
+| `/fx delay time 1/8` | Set an effect (or `/fx time 1/8` when the delay is shown) |
+| `/fx move reverb first` | Change the order of the chain |
 | `/perc tom; /perc dirt 70` | Show the tom's knobs, then dirty it |
 | `/arp seq xxXx.xX` | 7-step arpeggio loop that shifts against the bar |
 | `/arp notes 0 3 7 12 10` | Arpeggiate your own notes |
@@ -76,7 +81,7 @@ Requires CMake 3.22+ and a C++17 compiler (Visual Studio on Windows). JUCE 8 is 
 
 ```
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release --target CMDR_VST3
+cmake --build build --config Release --target CMDR_VST3 CMDR_FX_VST3
 ctest --test-dir build          # automated tests
 ```
 

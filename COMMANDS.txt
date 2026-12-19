@@ -1,4 +1,4 @@
-CMDR v0.7 - command reference
+CMDR v0.8 - command reference
 =============================
 
 Click in the "cmdr>" line and type. The "/" is added for you.
@@ -46,6 +46,45 @@ Steps are sixteenth notes locked to Ableton. They run while Ableton plays.
   /seq clear                    empty every sequence
   /seq reset                    restore every original sequence
 
+FX RACK (/fx)
+-------------
+Ten effects in a chain, in the order you choose (like the FX page of a synth).
+Every effect starts off. The panel shows the chain on the left and the
+effect you picked on the right.
+  /fx                       open the rack
+  /fx delay                 show the delay (click its name does the same)
+  /fx delay on              switch it on ([x] in the chain, click to toggle)
+  /fx on | /fx off          the effect shown
+  /fx time 1/8              set the effect shown
+  /fx reverb decay 8s       set another effect directly
+  /fx move reverb up        up | down | first | last | 1-10   (or click the arrows)
+  /fx order dist filter delay   these first, in this order, the rest after
+  /fx order reset           original order
+  /fx in kick               only the kick goes through the rack (all|kick|bass|perc|arp)
+  /fx grain hold on         live gesture: stutter / reverse / tape stop while on
+  /fx grain auto 4bars      fires by itself on the last beat of every 4 bars
+  /fx reset                 every effect back to its defaults, original order
+
+  harm    harmonics born in a band you choose: freq + width = the band,
+          harm = which harmonic (2 = octave, 3 = fifth above...), spread =
+          only that one / odd / even / all, sub = octave below
+  dist    tube, clip, fold, diode, rect (octave up), crush; filter before/after
+  filter  DJ filter: pos left = low-pass, right = high-pass, synced LFO
+  eq      low cut, low shelf 100 Hz, mid bell, high shelf 8 kHz
+  hyper   detuned copies spread in stereo, mono below "mono"
+  mod     chorus, flanger or phaser, free rate or synced
+  grain   beat repeat, reverse or tape stop (hold, or auto)
+  shift   frequency shifter (negative = down) or ring modulator
+  delay   tempo echoes, ping-pong, feedback up to 110 % (self-oscillation)
+  reverb  dark reverb up to 20 s; duck keeps the lows clean under the dry sound
+
+CMDR FX (effect version)
+------------------------
+CMDR FX is the same plugin as an audio effect: put it after any instrument,
+sample or group and the sound goes through /sherm, then /fx, /out and the
+safety limiter. /sherm's envelope follows the input level (or the MIDI notes
+if the track sends some). The generators (/kick, /bass...) are not there.
+
 MONITOR WINDOW
 --------------
   /monit                    open the monitor window (spectrum, scope, meters)
@@ -75,7 +114,7 @@ GENERAL
 
 MODULES AND SETTINGS
 --------------------
-Signal path: /kick, /bass, /perc and /arp -> /sherm -> /out -> safety limiter.
+Signal path: /kick, /bass, /perc and /arp -> /sherm -> /fx -> /out -> safety limiter.
 
 /perc shows the shared knobs, then the knobs of one voice:
   /perc tom                 show the tom's knobs
@@ -197,6 +236,102 @@ Signal path: /kick, /bass, /perc and /arp -> /sherm -> /out -> safety limiter.
   sync      off|1/1|1/2|1/4|1/8|1/16   default off        LFO locked to the tempo.
   shape     sine|tri|saw|square|random default sine       LFO waveform.
   in        all|kick|tone|bass|perc|arp default all        What goes through sherm (tone = MIDI notes).
+
+/fx  -  Effect rack: harm dist filter eq hyper mod grain shift delay reverb.
+  slot      harm|dist|filter|eq|hyper|mod|grain|shift|delay|reverb default harm       Effect shown in the panel.
+  in        all|kick|bass|perc|arp     default all        What goes through the rack.
+  harm
+    on      off|on                     default off        Switch the harm on or off.
+    freq    30 Hz .. 8.00 kHz          default 120 Hz     Centre of the band where harmonics are born.
+    width   0.20 .. 4.00               default 1.00       Width of that band, in octaves.
+    harm    2|3|4|5|6|7|8              default 3          Harmonic made: 2 = octave, 3 = fifth above…
+    spread  single|odd|even|all        default single     Only that one, odd ones, even ones, or all up to it.
+    amount  0% .. 100%                 default 45%        Level of the new harmonics.
+    sub     0% .. 100%                 default 0%         Adds the octave below.
+    tone    500 Hz .. 16.00 kHz        default 6.00 kHz   Low-pass on the new harmonics.
+    mix     0% .. 100%                 default 100%       Dry / wet.
+  dist
+    on      off|on                     default off        Switch the dist on or off.
+    type    tube|clip|fold|diode|rect|crush default tube       Tube, hard clip, wavefold, diode, rectifier, bitcrush.
+    drive   0% .. 100%                 default 50%        Distortion amount.
+    bias    -100% .. 100%              default 0%         Asymmetry, adds even harmonics.
+    tone    500 Hz .. 20.00 kHz        default 12.00 kHz  Low-pass after the distortion.
+    filter  off|prehp|prelp|posthp|postlp default off        Filter before or after: high-pass or low-pass.
+    freq    20 Hz .. 20.00 kHz         default 200 Hz     Frequency of that filter.
+    mix     0% .. 100%                 default 100%       Dry / wet.
+    out     -24.0 dB .. 12.0 dB        default 0.0 dB     Output level.
+  filter
+    on      off|on                     default off        Switch the filter on or off.
+    pos     -100% .. 100%              default 0%         One knob: left = low-pass, right = high-pass.
+    reso    0% .. 100%                 default 30%        Resonance.
+    drive   0% .. 100%                 default 0%         Saturation before the filter.
+    slope   12db|24db                  default 24db       12 or 24 dB per octave.
+    lfo     off|1/4|1/2|1bar|2bars|4bars|8bars default off        LFO cycle length, locked to the tempo.
+    depth   0% .. 100%                 default 30%        How far the LFO moves POS.
+    shape   sine|tri|saw|square        default sine       LFO waveform.
+    mix     0% .. 100%                 default 100%       Dry / wet.
+  eq
+    on      off|on                     default off        Switch the eq on or off.
+    lowcut  20 Hz .. 1.00 kHz          default 20 Hz      High-pass, 24 dB (20 Hz = off).
+    low     -15.0 dB .. 15.0 dB        default 0.0 dB     Low shelf at 100 Hz.
+    mid     -15.0 dB .. 15.0 dB        default 0.0 dB     Mid band gain.
+    mfreq   100 Hz .. 10.00 kHz        default 1.00 kHz   Mid band frequency.
+    q       0.30 .. 8.00               default 1.00       Mid band width (high = narrow).
+    high    -15.0 dB .. 15.0 dB        default 0.0 dB     High shelf at 8 kHz.
+    out     -24.0 dB .. 12.0 dB        default 0.0 dB     Output level.
+  hyper
+    on      off|on                     default off        Switch the hyper on or off.
+    voices  2|3|4|5|6|7                default 4          Number of detuned copies.
+    detune  0% .. 100%                 default 25%        How far the copies drift apart.
+    width   0% .. 100%                 default 80%        Stereo spread of the copies.
+    mono    20 Hz .. 1.00 kHz          default 150 Hz     Below this, the sound stays mono.
+    mix     0% .. 100%                 default 50%        Dry / wet.
+  mod
+    on      off|on                     default off        Switch the mod on or off.
+    mode    chorus|flanger|phaser      default flanger    Chorus, flanger or phaser.
+    rate    0.02 Hz .. 10 Hz           default 0.30 Hz    LFO speed when sync is off.
+    sync    off|1/4|1/2|1bar|2bars|4bars|8bars default off        LFO cycle locked to the tempo.
+    depth   0% .. 100%                 default 60%        Modulation depth.
+    fdbk    0% .. 100%                 default 50%        Feedback (jet sound on the flanger).
+    spread  0% .. 100%                 default 50%        Left / right offset, 0 to 180 degrees.
+    mix     0% .. 100%                 default 50%        Dry / wet.
+  grain
+    on      off|on                     default off        Switch the grain on or off.
+    mode    repeat|reverse|tapestop    default repeat     Beat repeat, reverse, or tape stop.
+    size    1/4|1/8|1/16|1/32          default 1/16       Length of the repeated slice.
+    decay   0% .. 100%                 default 0%         Volume drop at each repeat.
+    pitch   -24 st .. +24 st           default 0 st       Pitch of the repeats.
+    stop    1/4|1/2|1|2|4              default 1          Tape stop length in beats.
+    hold    off|on                     default off        Live gesture: on = the effect plays.
+    auto    off|1bar|2bars|4bars|8bars default off        Fires on the last beat of every N bars.
+    mix     0% .. 100%                 default 100%       Dry / wet.
+  shift
+    on      off|on                     default off        Switch the shift on or off.
+    mode    shift|ring                 default shift      Frequency shifter or ring modulator.
+    freq    -2.00 kHz .. 2.00 kHz      default 35 Hz      Shift in Hz (negative = down).
+    spread  0.00 Hz .. 100 Hz          default 0.00 Hz    Difference between left and right.
+    fdbk    0% .. 100%                 default 0%         Feedback: barber-pole sweep.
+    mix     0% .. 100%                 default 50%        Dry / wet.
+  delay
+    on      off|on                     default off        Switch the delay on or off.
+    time    1/16|1/8T|1/8|3/16|1/4|3/8|1/2|1bar default 3/16       Delay time, locked to the tempo.
+    mode    stereo|pingpong|mono       default pingpong   Stereo, ping-pong or mono.
+    fdbk    0% .. 110%                 default 50%        Feedback, above 100 = self-oscillation.
+    hp      20 Hz .. 2.00 kHz          default 200 Hz     High-pass in the loop.
+    lp      500 Hz .. 20.00 kHz        default 4.00 kHz   Low-pass in the loop.
+    sat     0% .. 100%                 default 20%        Saturation in the loop.
+    duck    0% .. 100%                 default 0%         Echoes duck under the dry sound.
+    mix     0% .. 100%                 default 25%        Dry / wet.
+  reverb
+    on      off|on                     default off        Switch the reverb on or off.
+    size    0% .. 100%                 default 80%        Size of the space.
+    decay   300 ms .. 20.00 s          default 6.00 s     Reverb time.
+    pre     0.0 ms .. 250 ms           default 20 ms      Pre-delay.
+    damp    0% .. 100%                 default 60%        Darkens the tail.
+    lowcut  20 Hz .. 1.00 kHz          default 200 Hz     Keeps the low end out of the reverb.
+    mod     0% .. 100%                 default 30%        Slow movement in the tail.
+    duck    0% .. 100%                 default 0%         Tail ducks under the dry sound.
+    mix     0% .. 100%                 default 20%        Dry / wet.
 
 /out  -  Instance output level, before the safety limiter.
   gain      -60.0 dB .. 6.0 dB         default 0.0 dB     Output gain.

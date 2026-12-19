@@ -6,6 +6,7 @@
 #include "ToneSynth.h"
 #include "../dsp/Arp.h"
 #include "../dsp/Bass.h"
+#include "../dsp/FxRack.h"
 #include "../dsp/Kick.h"
 #include "../dsp/Perc.h"
 #include "../dsp/Sherm.h"
@@ -15,6 +16,11 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <unordered_map>
 #include <vector>
+
+// 1 pour la version effet audio « CMDR FX » (même code, cible CMake à part).
+#ifndef CMDR_FX_BUILD
+ #define CMDR_FX_BUILD 0
+#endif
 
 namespace cmdr
 {
@@ -32,11 +38,11 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
 
-    const juce::String getName() const override { return "CMDR"; }
-    bool acceptsMidi() const override { return true; }
+    const juce::String getName() const override { return CMDR_FX_BUILD ? "CMDR FX" : "CMDR"; }
+    bool acceptsMidi() const override { return ! CMDR_FX_BUILD; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 5.0; }
+    double getTailLengthSeconds() const override { return 20.0; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -78,6 +84,11 @@ private:
     };
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    dsp::Sherm::Settings shermSettings() const;
+    dsp::FxRack::Settings fxSettings() const;
+    void processRack (juce::AudioBuffer<float>& buffer, const dsp::FxRack::Settings& settings, const dsp::FxRack::Transport& transport);
+    void processEffect (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const dsp::Sherm::Transport& transport);
+    void finishBlock (juce::AudioBuffer<float>& buffer, const dsp::Sherm::Transport& transport, bool paused);
     float value (const std::string& id) const;
 
     juce::AudioProcessorValueTreeState state;
@@ -101,6 +112,8 @@ private:
     std::array<bool, 128> heldNotes {};   // notes MIDI tenues (pour /arp ext|mix)
     std::atomic<int> kickStep { -1 };
     dsp::Sherm sherm;
+    dsp::FxRack fxRack;
+    std::vector<float> fxLeft, fxRight;
     std::vector<float> scratch;
     float limiterEnvelope = 0.0f;
     float pauseGain = 1.0f;

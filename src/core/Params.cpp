@@ -258,6 +258,116 @@ namespace
         };
         modules.push_back (out);
 
+        // /fx : rack d'effets façon Serum. Dix emplacements, réglages « slot.réglage »
+        // (fx.delay.time…) ; le panneau montre la chaîne et l'emplacement choisi.
+        ModuleSpec fx;
+        fx.name = "fx";
+        fx.title = "FX RACK";
+        fx.help = "Effect rack: harm dist filter eq hyper mod grain shift delay reverb.";
+        {
+            const std::vector<std::string> slots { "harm", "dist", "filter", "eq", "hyper", "mod", "grain", "shift", "delay", "reverb" };
+            const std::vector<std::string> sync { "off", "1/4", "1/2", "1bar", "2bars", "4bars", "8bars" };
+            fx.params = {
+                choice ("fx", "slot", "SLOT", "Effect shown in the panel.", slots, 0),
+                choice ("fx", "in", "INPUT", "What goes through the rack.", { "all", "kick", "bass", "perc", "arp" }, 0),
+            };
+            auto add = [&fx] (ParamSpec p) { fx.params.push_back (std::move (p)); };
+            auto onOff = [&add] (const std::string& slot) { add (choice ("fx", slot + ".on", "ON", "Switch the " + slot + " on or off.", { "off", "on" }, 0)); };
+
+            onOff ("harm");
+            add (param ("fx", "harm.freq", "FREQ", "Centre of the band where harmonics are born.", Unit::hertz, 30.0f, 8000.0f, 120.0f, true));
+            add (param ("fx", "harm.width", "WIDTH", "Width of that band, in octaves.", Unit::none, 0.2f, 4.0f, 1.0f));
+            add (choice ("fx", "harm.harm", "HARM", "Harmonic made: 2 = octave, 3 = fifth above…", { "2", "3", "4", "5", "6", "7", "8" }, 1));
+            add (choice ("fx", "harm.spread", "SPREAD", "Only that one, odd ones, even ones, or all up to it.", { "single", "odd", "even", "all" }, 0));
+            add (param ("fx", "harm.amount", "AMOUNT", "Level of the new harmonics.", Unit::percent, 0.0f, 100.0f, 45.0f));
+            add (param ("fx", "harm.sub", "SUB", "Adds the octave below.", Unit::percent, 0.0f, 100.0f, 0.0f));
+            add (param ("fx", "harm.tone", "TONE", "Low-pass on the new harmonics.", Unit::hertz, 500.0f, 16000.0f, 6000.0f, true));
+            add (param ("fx", "harm.mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 100.0f));
+
+            onOff ("dist");
+            add (choice ("fx", "dist.type", "TYPE", "Tube, hard clip, wavefold, diode, rectifier, bitcrush.", { "tube", "clip", "fold", "diode", "rect", "crush" }, 0));
+            add (param ("fx", "dist.drive", "DRIVE", "Distortion amount.", Unit::percent, 0.0f, 100.0f, 50.0f));
+            add (param ("fx", "dist.bias", "BIAS", "Asymmetry, adds even harmonics.", Unit::percent, -100.0f, 100.0f, 0.0f));
+            add (param ("fx", "dist.tone", "TONE", "Low-pass after the distortion.", Unit::hertz, 500.0f, 20000.0f, 12000.0f, true));
+            add (choice ("fx", "dist.filter", "FILTER", "Filter before or after: high-pass or low-pass.", { "off", "prehp", "prelp", "posthp", "postlp" }, 0));
+            add (param ("fx", "dist.freq", "FREQ", "Frequency of that filter.", Unit::hertz, 20.0f, 20000.0f, 200.0f, true));
+            add (param ("fx", "dist.mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 100.0f));
+            add (param ("fx", "dist.out", "OUT", "Output level.", Unit::decibels, -24.0f, 12.0f, 0.0f));
+
+            onOff ("filter");
+            add (param ("fx", "filter.pos", "POS", "One knob: left = low-pass, right = high-pass.", Unit::percent, -100.0f, 100.0f, 0.0f));
+            add (param ("fx", "filter.reso", "RESO", "Resonance.", Unit::percent, 0.0f, 100.0f, 30.0f));
+            add (param ("fx", "filter.drive", "DRIVE", "Saturation before the filter.", Unit::percent, 0.0f, 100.0f, 0.0f));
+            add (choice ("fx", "filter.slope", "SLOPE", "12 or 24 dB per octave.", { "12db", "24db" }, 1));
+            add (choice ("fx", "filter.lfo", "LFO", "LFO cycle length, locked to the tempo.", sync, 0));
+            add (param ("fx", "filter.depth", "DEPTH", "How far the LFO moves POS.", Unit::percent, 0.0f, 100.0f, 30.0f));
+            add (choice ("fx", "filter.shape", "SHAPE", "LFO waveform.", { "sine", "tri", "saw", "square" }, 0));
+            add (param ("fx", "filter.mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 100.0f));
+
+            onOff ("eq");
+            add (param ("fx", "eq.lowcut", "LOWCUT", "High-pass, 24 dB (20 Hz = off).", Unit::hertz, 20.0f, 1000.0f, 20.0f, true));
+            add (param ("fx", "eq.low", "LOW", "Low shelf at 100 Hz.", Unit::decibels, -15.0f, 15.0f, 0.0f));
+            add (param ("fx", "eq.mid", "MID", "Mid band gain.", Unit::decibels, -15.0f, 15.0f, 0.0f));
+            add (param ("fx", "eq.mfreq", "M.FREQ", "Mid band frequency.", Unit::hertz, 100.0f, 10000.0f, 1000.0f, true));
+            add (param ("fx", "eq.q", "M.Q", "Mid band width (high = narrow).", Unit::none, 0.3f, 8.0f, 1.0f, true));
+            add (param ("fx", "eq.high", "HIGH", "High shelf at 8 kHz.", Unit::decibels, -15.0f, 15.0f, 0.0f));
+            add (param ("fx", "eq.out", "OUT", "Output level.", Unit::decibels, -24.0f, 12.0f, 0.0f));
+
+            onOff ("hyper");
+            add (choice ("fx", "hyper.voices", "VOICES", "Number of detuned copies.", { "2", "3", "4", "5", "6", "7" }, 2));
+            add (param ("fx", "hyper.detune", "DETUNE", "How far the copies drift apart.", Unit::percent, 0.0f, 100.0f, 25.0f));
+            add (param ("fx", "hyper.width", "WIDTH", "Stereo spread of the copies.", Unit::percent, 0.0f, 100.0f, 80.0f));
+            add (param ("fx", "hyper.mono", "MONO <", "Below this, the sound stays mono.", Unit::hertz, 20.0f, 1000.0f, 150.0f, true));
+            add (param ("fx", "hyper.mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 50.0f));
+
+            onOff ("mod");
+            add (choice ("fx", "mod.mode", "MODE", "Chorus, flanger or phaser.", { "chorus", "flanger", "phaser" }, 1));
+            add (param ("fx", "mod.rate", "RATE", "LFO speed when sync is off.", Unit::hertz, 0.02f, 10.0f, 0.3f, true));
+            add (choice ("fx", "mod.sync", "SYNC", "LFO cycle locked to the tempo.", sync, 0));
+            add (param ("fx", "mod.depth", "DEPTH", "Modulation depth.", Unit::percent, 0.0f, 100.0f, 60.0f));
+            add (param ("fx", "mod.fdbk", "FDBK", "Feedback (jet sound on the flanger).", Unit::percent, 0.0f, 100.0f, 50.0f));
+            add (param ("fx", "mod.spread", "SPREAD", "Left / right offset, 0 to 180 degrees.", Unit::percent, 0.0f, 100.0f, 50.0f));
+            add (param ("fx", "mod.mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 50.0f));
+
+            onOff ("grain");
+            add (choice ("fx", "grain.mode", "MODE", "Beat repeat, reverse, or tape stop.", { "repeat", "reverse", "tapestop" }, 0));
+            add (choice ("fx", "grain.size", "SIZE", "Length of the repeated slice.", { "1/4", "1/8", "1/16", "1/32" }, 2));
+            add (param ("fx", "grain.decay", "DECAY", "Volume drop at each repeat.", Unit::percent, 0.0f, 100.0f, 0.0f));
+            add (param ("fx", "grain.pitch", "PITCH", "Pitch of the repeats.", Unit::semitones, -24.0f, 24.0f, 0.0f));
+            add (choice ("fx", "grain.stop", "STOP", "Tape stop length in beats.", { "1/4", "1/2", "1", "2", "4" }, 2));
+            add (choice ("fx", "grain.hold", "HOLD", "Live gesture: on = the effect plays.", { "off", "on" }, 0));
+            add (choice ("fx", "grain.auto", "AUTO", "Fires on the last beat of every N bars.", { "off", "1bar", "2bars", "4bars", "8bars" }, 0));
+            add (param ("fx", "grain.mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 100.0f));
+
+            onOff ("shift");
+            add (choice ("fx", "shift.mode", "MODE", "Frequency shifter or ring modulator.", { "shift", "ring" }, 0));
+            add (param ("fx", "shift.freq", "FREQ", "Shift in Hz (negative = down).", Unit::hertz, -2000.0f, 2000.0f, 35.0f));
+            add (param ("fx", "shift.spread", "SPREAD", "Difference between left and right.", Unit::hertz, 0.0f, 100.0f, 0.0f));
+            add (param ("fx", "shift.fdbk", "FDBK", "Feedback: barber-pole sweep.", Unit::percent, 0.0f, 100.0f, 0.0f));
+            add (param ("fx", "shift.mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 50.0f));
+
+            onOff ("delay");
+            add (choice ("fx", "delay.time", "TIME", "Delay time, locked to the tempo.", { "1/16", "1/8T", "1/8", "3/16", "1/4", "3/8", "1/2", "1bar" }, 3));
+            add (choice ("fx", "delay.mode", "MODE", "Stereo, ping-pong or mono.", { "stereo", "pingpong", "mono" }, 1));
+            add (param ("fx", "delay.fdbk", "FDBK", "Feedback, above 100 = self-oscillation.", Unit::percent, 0.0f, 110.0f, 50.0f));
+            add (param ("fx", "delay.hp", "HP", "High-pass in the loop.", Unit::hertz, 20.0f, 2000.0f, 200.0f, true));
+            add (param ("fx", "delay.lp", "LP", "Low-pass in the loop.", Unit::hertz, 500.0f, 20000.0f, 4000.0f, true));
+            add (param ("fx", "delay.sat", "SAT", "Saturation in the loop.", Unit::percent, 0.0f, 100.0f, 20.0f));
+            add (param ("fx", "delay.duck", "DUCK", "Echoes duck under the dry sound.", Unit::percent, 0.0f, 100.0f, 0.0f));
+            add (param ("fx", "delay.mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 25.0f));
+
+            onOff ("reverb");
+            add (param ("fx", "reverb.size", "SIZE", "Size of the space.", Unit::percent, 0.0f, 100.0f, 80.0f));
+            add (param ("fx", "reverb.decay", "DECAY", "Reverb time.", Unit::milliseconds, 300.0f, 20000.0f, 6000.0f, true));
+            add (param ("fx", "reverb.pre", "PRE", "Pre-delay.", Unit::milliseconds, 0.0f, 250.0f, 20.0f));
+            add (param ("fx", "reverb.damp", "DAMP", "Darkens the tail.", Unit::percent, 0.0f, 100.0f, 60.0f));
+            add (param ("fx", "reverb.lowcut", "LOWCUT", "Keeps the low end out of the reverb.", Unit::hertz, 20.0f, 1000.0f, 200.0f, true));
+            add (param ("fx", "reverb.mod", "MOD", "Slow movement in the tail.", Unit::percent, 0.0f, 100.0f, 30.0f));
+            add (param ("fx", "reverb.duck", "DUCK", "Tail ducks under the dry sound.", Unit::percent, 0.0f, 100.0f, 0.0f));
+            add (param ("fx", "reverb.mix", "MIX", "Dry / wet.", Unit::percent, 0.0f, 100.0f, 20.0f));
+        }
+        modules.push_back (fx);
+
         return modules;
     }
 
@@ -365,8 +475,11 @@ std::string formatValue (const ParamSpec& spec, float value)
         }
         case Unit::percent: return formatNumber (value, 0) + "%";
         case Unit::hertz:
-            if (value >= 1000.0f) return formatNumber (value / 1000.0f, 2) + " kHz";
-            return formatNumber (value, value < 1.0f ? 2 : (value < 10.0f ? 1 : 0)) + " Hz";
+        {
+            const float a = std::abs (value);
+            if (a >= 1000.0f) return formatNumber (value / 1000.0f, 2) + " kHz";
+            return formatNumber (value, a < 1.0f ? 2 : (a < 10.0f ? 1 : 0)) + " Hz";
+        }
         case Unit::milliseconds:
             return value >= 1000.0f ? formatNumber (value / 1000.0f, 2) + " s" : formatNumber (value, value < 10.0f ? 1 : 0) + " ms";
         case Unit::decibels: return formatNumber (value, 1) + " dB";
@@ -393,6 +506,18 @@ ParsedValue parseValue (const ParamSpec& spec, const std::string& rawToken, floa
         for (size_t i = 0; i < spec.choices.size(); ++i)
         {
             if (text::lower (spec.choices[i]) == wanted)
+            {
+                out.ok = true;
+                out.value = (float) i;
+                return out;
+            }
+        }
+
+        // « 4 » pour « 4bars », « 1 » pour « 1bar ».
+        for (size_t i = 0; i < spec.choices.size(); ++i)
+        {
+            const auto c = text::lower (spec.choices[i]);
+            if (c == wanted + "bar" || c == wanted + "bars")
             {
                 out.ok = true;
                 out.value = (float) i;
